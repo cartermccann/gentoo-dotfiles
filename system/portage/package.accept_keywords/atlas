@@ -99,3 +99,9 @@ app-shells/zoxide ~amd64
 dev-util/difftastic ~amd64
 sys-fs/duf ~amd64
 */*::hyproverlay ~amd64
+app-editors/cursor ~amd64
+
+# Beeper (GURU). Same shape as slack/1password above: KEYWORDS="-* ~amd64" on
+# an upstream Electron repack — not an unstable-version opt-in, the only way
+# portage will consider it at all.
+net-im/beeper ~amd64

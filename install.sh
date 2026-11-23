@@ -319,12 +319,17 @@ run_check() {
         boot_gens=$(ls -1 "$BOOTD"/vmlinuz-* 2>/dev/null | sed 's|.*/vmlinuz-||; s|\.old$||' | sort -u)
         for g in $boot_gens; do
             [ "$g" = "$running" ] && continue
-            printf '%s\n' "$inst" | grep -qxF "${g%-gentoo-dist-bin}" || leftover="$leftover $g"
+            # Package versions spell patch releases 6.18.64_p1; the kernel names
+            # them 6.18.64-p1. Normalise or every _pN kernel reads as orphaned.
+            printf '%s\n' "$inst" | sed 's/_p\([0-9]\)/-p\1/' | grep -qxF "${g%-gentoo-dist-bin}" || leftover="$leftover $g"
         done
         if [ -n "$leftover" ]; then
             warn "kernel generations in /boot that no installed package backs:"
             printf '      %s\n' $leftover
-            info "      doas eclean-kernel --all --no-bootloader-update"
+            # NOT eclean-kernel --all: it also removes generations whose package is
+            # still installed (took out the 6.18.43 fallback on 2026-11-22). Remove
+            # exactly the listed generations instead.
+            for g in $leftover; do info "      doas rm -rf $BOOTD/*-$g $BOOTD/*-$g.* $MODD/$g"; done
             info "      doas /etc/kernel/postinst.d/95-limine.install   # prunes the ESP too"
             drift=1
         else

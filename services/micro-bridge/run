@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# micro-bridge — drive the focused GUI agent app (Cursor, Grokbot) from the
+# Work Louder Codex Micro.
+#
+# Replaces micro-herdr for GUI targets. Do not run both: hidraw allows multiple
+# concurrent readers, so they would not fight over the device — they would both
+# act on every key, firing each action twice. Codex desktop is the same story
+# and is handled in profiles.json's `passthrough` list, which makes the bridge
+# ignore every key while Codex has focus so Codex's own Micro integration owns
+# the device.
+exec 2>&1
+
+# The Work Louder device kit is proprietary and is not redistributed by the
+# repo, so it is vendored into ~/apps. See apps/README.md.
+export MICRO_HERDR_KIT="$HOME/apps/vendor/wl-device-kit/dist/index.js"
+
+# profiles.json and lib/ are resolved relative to the checkout.
+cd "$HOME/projects/micro-herdr" || exit 1
+
+# PATH matters: the bridge shells out to wtype (keystrokes), wlrctl (focus)
+# and toggle-dictation.sh. s6-svscan inherits the session environment, but be explicit about the user-local bin dirs a plain exec misses.
+export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$HOME/go/bin:$HOME/.npm-global/bin:$PATH"
+
+# Focus tracking uses Hyprland's event socket (lib/compositor.mjs). s6-svscan
+# is started by ~/.config/hypr/session-autostart, so HYPRLAND_INSTANCE_SIGNATURE
+# is inherited; compositor.mjs falls back to discovery if it is missing.
+
+exec node micro-bridge.mjs

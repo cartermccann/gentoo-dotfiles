@@ -80,4 +80,12 @@ if status is-interactive
     alias dlog 'docker logs'
     # ── Misc ─────────────────────────────────────────────────
     alias reload 'source ~/.config/fish/config.fish'
+    alias cursor cursor-agent
 end
+
+# Generated for envman. Do not edit.
+test -s ~/.config/envman/load.fish; and source ~/.config/envman/load.fish
+
+# >>> grok installer >>>
+fish_add_path $HOME/.grok/bin
+# <<< grok installer <<<
