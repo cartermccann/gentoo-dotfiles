@@ -1,6 +1,6 @@
 # gentoo-dotfiles
 
-Gentoo + **MangoWM** desktop for **atlas** (Surface Laptop Studio).
+Gentoo + **Hyprland** (the "Auseklis" session) for **atlas** (Surface Laptop Studio).
 Cobalt-on-near-black glass · switchable themes · fast-in/soft-out animations · SUPER-centric keys.
 
 Authored to be cloned onto a freshly-installed Gentoo base and run with one script.
@@ -11,8 +11,8 @@ Authored to be cloned onto a freshly-installed Gentoo base and run with one scri
 
 | Layer | Pieces |
 |-------|--------|
-| **Compositor** | MangoWM (dwl + scenefx: blur/shadow/rounding + niri-style scroller) |
-| **Desktop** | waybar · rofi · swaync · swaybg · swaylock · swayidle · wlsunset · grim/slurp · cliphist · ly login |
+| **Compositor** | Hyprland from `::hyproverlay` (Lua config, `config/hypr/hyprland.lua`) |
+| **Desktop** | Auseklis: waybar · fuzzel · swaync · swayosd · awww wallpaper · hyprlock · hypridle · hyprsunset · grimblast/satty · cliphist · ly login |
 | **Terminals** | ghostty (default) · alacritty |
 | **Audio** | PipeWire + WirePlumber + pavucontrol |
 | **Bluetooth** | bluez + blueman |
@@ -22,7 +22,7 @@ Authored to be cloned onto a freshly-installed Gentoo base and run with one scri
 | **AI CLIs** | claude-code · codex · opencode · herdr |
 | **Flatpak apps** | Zen · Spotify · Blanket  (Beeper + Helium: AppImage only) |
 | **Portage apps** | Obsidian · 1Password (+`op`) · Slack · OBS  (`./install.sh apps`, all optional) |
-| **Fonts** | **Geist** for UI (waybar/rofi/swaync) · JetBrainsMono Nerd Font for terminals and icons |
+| **Fonts** | **Geist** for UI (waybar/fuzzel/swaync) · JetBrainsMono Nerd Font for terminals and icons |
 | **Shell** | fish + starship (themed cobalt prompt) + atuin + zoxide + direnv + fzf |
 | **Editor** | neovim + LazyVim (`config/nvim`) with the theme-aware `atlas` colourscheme |
 | **Dictation** | Parakeet TDT 0.6B via sherpa-onnx -> wtype  (`Super+Alt+L`) |
@@ -92,7 +92,7 @@ kernels onto the ESP and regenerates `limine.conf` on every kernel install. Gent
 limine; that file is the missing one. Colours come from the active atlas theme, so the
 boot menu matches ly, waybar and neovim.
 
-Then **reboot**. **ly** greets you → pick **Mango** → log in.
+Then **reboot**. **ly** greets you → pick **Hyprland (Auseklis)** → log in.
 
 ---
 
@@ -100,22 +100,21 @@ Then **reboot**. **ly** greets you → pick **Mango** → log in.
 
 | Key | Action | Key | Action |
 |-----|--------|-----|--------|
-| `Super+Return` | ghostty | `Super+Space` | app launcher (rofi) |
-| `Super+E` | file manager (thunar) | `Super+W` | Zen browser |
-| `Super+Q` / `Super+W` | close window | `Super+Shift+E` | exit compositor |
-| `Super+F` | maximize | `Super+Shift+F` | true fullscreen |
-| `Super+hjkl` / arrows | focus | `Super+Shift+hjkl` | move window |
-| `Super+T` | float toggle | `Super+Ctrl+S` | **scroller** (niri-style) |
-| `Super+1..9` | switch tag | `Super+Shift+1..9` | send window to tag |
-| `Super+B` | toggle bar | `Super+Shift+S` | region screenshot |
-| `Super+V` | clipboard history | `Super+Tab` | next workspace |
-| `Super+Escape` | lock | `Super+Shift+R` | reload config |
-| `Super+Alt+T` | theme picker | `Super+Shift+T` | toggle light/dark |
+| `Super+Return` | ghostty | `Super+Space` | app launcher (fuzzel) |
+| `Super+Alt+Return` | ghostty in tmux `work` | `Super+Alt+Space` | Auseklis menu |
+| `Super+Q` / `Super+W` | close window | `Super+Shift+E` | exit Hyprland |
+| `Super+F` | maximize | `Super+Shift+F` | fullscreen |
+| `Super+hjkl` / arrows | focus | `Super+T` | float toggle |
+| `Super+S` | toggle split (dwindle) | `Super+grave` | scratchpad |
+| `Super+V` | clipboard history | `Super+Shift+S` | region screenshot → satty |
+| `Super+Ctrl+L` | lock (hyprlock) | `Super+Shift+X` | power menu |
+| `Super+N` | notification center | `Super+Shift+W` | wallpaper picker |
+| `Super+B` | toggle bar | `Super+Shift+R` | reload Hyprland |
 | `Super+Alt+L` | dictation | `Super+Ctrl+N` | night light |
+| `Super+O` | open a project | `Super+/` | keybinding cheatsheet |
 
-Full map: `config/mango/bind.conf` — ported from kronos Hyprland, so muscle
-memory carries over. Binds with no mango equivalent are listed at the bottom of
-that file rather than silently dropped.
+Full map: `config/hypr/hyprland.lua`, or `Super+/` (`auseklis-keys`) on the
+live desktop.
 
 ---
 
@@ -124,8 +123,8 @@ that file rather than silently dropped.
 ### The base-profile trap (read this first)
 
 This system uses the **base 23.0 profile**, not `desktop`, so the binhost's USE
-flags keep matching. The cost is that the profile enables **nothing**, and seven
-separate packages shipped broken because of it. All seven fixes live in
+flags keep matching. The cost is that the profile enables **nothing**, and several
+separate packages shipped broken because of it. The fixes live in
 `system/portage/package.use/atlas`; they are listed here because the failures are
 silent and the symptom never points at the cause:
 
@@ -133,9 +132,8 @@ silent and the symptom never points at the cause:
 |---------|---------|---------|
 | `x11-terms/ghostty` | `-wayland` | `REQUIRED_USE any-of ( X wayland )`, won't build |
 | `dev-cpp/gtkmm`, `xfce-base/*` | `-wayland -X` | same; blocks **waybar** and **thunar** |
-| `sys-auth/seatd` | all backends off | **mango would not start at all** — libseat "No backend was able to open a seat" |
+| `sys-auth/seatd` | all backends off | **the compositor would not start at all** — libseat "No backend was able to open a seat" |
 | `gui-apps/waybar` | `-tray -pulseaudio -network -backlight -mpris` | modules parse fine and silently never render |
-| `gui-apps/swaybg` | `-gdk-pixbuf` | PNG-only; blank wallpaper, error only on its stderr |
 | `x11-libs/gdk-pixbuf` | `-jpeg` | **any GTK app** fails to decode a jpg |
 | `media-fonts/nerdfonts` | symbols-only | every config asking for JetBrainsMono silently falls back |
 
@@ -153,8 +151,9 @@ installer; they are documented because they will bite again on a fresh machine.
   GTK theme). Grab the AppImage from `github.com/imputnet/helium-chromium/releases`.
 - **Beeper** — no Flathub app-id exists at all. Download the Linux AppImage from
   `beeper.com/download`.
-- **Monitor refresh** — `config/mango/monitor.conf` starts eDP-1 at **60 Hz + scale 1.5**
-  for a safe first boot. Run `wlr-randr` and bump to 120 Hz once you confirm it's stable.
+- **Monitors** — `config/hypr/hyprland.lua` declares eDP-1 at **60 Hz + scale 1.5**
+  plus this desk's two DP outputs, and a `preferred/auto` fallback for anything
+  else. Adjust the `hl.monitor` lines for a different desk.
 - **Login manager is `ly`.** Install it with `doas bash bin/setup-ly` — it is
   deliberately NOT in the `packages` phase, because it needs a workaround and
   that should be an explicit, auditable step rather than something the installer
@@ -180,8 +179,8 @@ installer; they are documented because they will bite again on a fresh machine.
   flickers or respawn-loops. `bin/setup-ly` comments out `c2` only.
 
   **Recovery:** `c1` and `c3`–`c6` are left alone, so if ly fails to come up
-  `Ctrl+Alt+F1` still gives a console, and `exec mango` starts the desktop
-  directly.
+  `Ctrl+Alt+F1` still gives a console, and `~/.local/bin/auseklis-hypr-session`
+  starts the desktop directly.
 - **waybar `on-click` never runs a shell.** waybar launches these through
   `Glib::spawn_command_line_async`, which splits the string into argv itself, so a
   leading `~` is passed through literally, the path does not exist, and the click
@@ -196,16 +195,18 @@ installer; they are documented because they will bite again on a fresh machine.
 (`themes/<name>/colors.sh`) is rendered into every app's colors and reloaded live.
 
 ```bash
-atlas-theme            # rofi picker            (Super+Alt+T)
-atlas-theme toggle     # cobalt <-> cobalt-light (Super+Shift+T)
+atlas-theme            # fuzzel picker
+atlas-theme toggle     # cobalt <-> cobalt-light
 atlas-theme set nord   # apply by name
 atlas-theme list       # cobalt · cobalt-light · tokyo-night · nord · gruvbox · everforest · kanagawa
 ```
 
 Design idiom: cobalt accent on near-black glass, with a ChatGPT-clean light mode as
 the counterweight. Switching retints waybar,
-ghostty, alacritty, rofi, swaync, swaylock, starship, **neovim** and the Mango
-window borders together.
+ghostty, alacritty, swaync, starship and **neovim** together. The
+Auseklis bar and notification center carry their own palette
+(`config/auseklis/*/_auseklis.css`), and the wallpaper belongs to awww, so
+atlas-theme leaves both alone.
 
 Neovim is themed the same way starship is: a tracked colourscheme
 (`config/nvim/colors/atlas.lua`) plus a generated palette. Every syntax role is
@@ -225,9 +226,10 @@ Gruvbox, Everforest, Kanagawa.
 
 ## Glass / materials
 
-Every surface is translucent over real compositor blur. mango links `libscenefx`,
-and `blur_layer=1` is what extends it to waybar, swaync and rofi at all — those
-are layer-shell surfaces, not windows.
+Every surface is translucent over real compositor blur, set in the
+`decoration` block of `config/hypr/hyprland.lua` (layer rules extend it to the
+bar, launcher and notifications). The numbers there were carried over from the
+Mango/scenefx era, where this idiom was first worked out.
 
 Density is **not** uniform. Four materials, thin to dense, which is what produces
 depth rather than one flat sheet everywhere:
@@ -235,7 +237,7 @@ depth rather than one flat sheet everywhere:
 | Surface | dark | light | role |
 |---------|------|-------|------|
 | waybar | 0.46 | 0.88 | thin — chrome over content |
-| rofi | 0.45 | 0.90 | menu |
+| fuzzel | — | — | menu (Auseklis config) |
 | swaync | 0.62 | 0.94 | popover |
 | ghostty | 0.55 | — | window (holds code) |
 
@@ -260,14 +262,9 @@ lightening tint drove chip text toward white-on-white.
 
 ### Known limitation
 
-`blur_optimized=1` means **window content never enters the backdrop** — a
-launcher over a terminal blurs the wallpaper, not the terminal. Verified by
-capturing byte-identical panels with and without a window behind. Setting it to
-`0` does not fix this and makes it worse (the surface goes flat). This is
-upstream in scenefx, not a setting here.
-
-Consequence worth knowing: glass is only as interesting as the wallpaper. Over a
-flat, dark image there is nothing to show and the effect looks like paint.
+`xray = true` means blur samples the **wallpaper**, not the windows stacked
+behind a surface. It is the biggest NVIDIA performance lever, and the price is
+that glass is only as interesting as the wallpaper.
 
 ---
 
@@ -275,19 +272,22 @@ flat, dark image there is nothing to show and the effect looks like paint.
 
 ```
 gentoo-dotfiles/
-├── install.sh            # orchestrator  (--dry-run, --check, --list)
+├── install.sh            # orchestrator  (--dry-run, --check, --harvest, --list)
 ├── lib/common.sh         # logging/TUI, doas, symlink + deploy helpers
 ├── phases/               # 10-packages · 20-flatpaks · 25-apps · 30-ai-tools · 40-dotfiles · 45-fonts · 50-theme
-├── config/               # -> symlinked into ~/.config  (user-owned)
+├── config/               # -> seeded into ~/.config  (hypr, auseklis, nvim, fish, ...)
 ├── home/                 # -> ~/.profile, ~/.bash_profile (PATH for bash logins)
 ├── system/               # -> copied into /etc          (root-owned, see below)
 │   ├── portage/package.{use,accept_keywords}/atlas
+│   ├── repos/auseklis-local/  # local overlay: pond-interface, vicinae-bin, acira-browser-bin
+│   ├── wayland-sessions/auseklis.desktop  # the Ly entry -> auseklis-hypr-session
 │   ├── ly/config.ini     # login manager (cobalt, 24-bit)
 │   └── services.conf     # declarative <service> <runlevel>
 ├── bin/setup-ly          # installs ly (GURU Manifest workaround, documented)
 ├── share/applications/   # -> NoDisplay stubs, hide junk from the launcher
 ├── themes/<name>/colors.sh
 ├── bin/atlas-theme
+├── bin/auseklis-*, hypr-*  # session helpers -> ~/.local/bin
 ├── config/nvim/          # LazyVim + the theme-aware `atlas` colourscheme
 │   ├── colors/atlas.lua  #   tracked: roles -> ~300 highlight groups
 │   └── lua/atlas/        #   roles.lua (derivation) · fallback.lua · lualine.lua
@@ -296,18 +296,12 @@ gentoo-dotfiles/
 └── dictation/            # Parakeet setup + transcribe + toggle
 ```
 
-### Why `system/` is copied and `config/` is symlinked
+### Seeds, not symlinks
 
-`~/.config` symlinks straight into the repo, so editing a config here changes the
-live system immediately. `/etc` does **not**: those files are copied. `/etc/portage`
-decides what root emerges and `/etc/init.d` runs as root at boot, so pointing either
-at a user-writable git checkout would mean anyone who can write the checkout controls
-root. The tradeoff is that `/etc` can drift, so:
-
-```bash
-./install.sh --check      # diff repo vs live: /etc files, ~/.config symlinks,
-                          # enabled services, and unmerged ._cfg files
-```
+Since 2026-08-05 this repo is a one-time bootstrap: phases copy a file into
+place only when it is absent, and the live system owns everything afterwards.
+`./install.sh --harvest` pulls the live files back so the next fresh install
+starts from current reality. Details: `docs/LAYOUT.md`.
 
 `._cfg` files are worth checking: portage's autounmask leftovers can be **stale**, and
 merging one blindly can revert newer config. Diff before `dispatch-conf`.

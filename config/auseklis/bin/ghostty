@@ -1,0 +1,5 @@
+#!/bin/sh
+case ${1-} in
+    +*) exec /usr/bin/ghostty "$@" ;;
+esac
+exec /usr/bin/ghostty --config-default-files=false --config-file="${XDG_CONFIG_HOME:-$HOME/.config}/auseklis/ghostty/config" "$@"

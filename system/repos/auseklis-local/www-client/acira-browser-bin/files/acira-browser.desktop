@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=Acira Browser
+Comment=An independent browser
+Exec=acira-browser %U
+Icon=acira-browser
+Type=Application
+Terminal=false
+StartupWMClass=acira-browser
+Categories=Network;WebBrowser;
+MimeType=text/html;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;

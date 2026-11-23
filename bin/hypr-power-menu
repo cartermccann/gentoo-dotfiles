@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+CHOICE=$(printf "Lock\nLogout\nSuspend\nReboot\nShutdown" \
+  | fuzzel --dmenu --config $HOME/.config/auseklis/fuzzel/hypr.ini --prompt="⏻  ")
+case "$CHOICE" in
+  Lock)     hyprlock ;;
+  Logout)   hyprctl dispatch 'hl.dsp.exit()' ;;
+  Suspend)  loginctl suspend ;;
+  Reboot)   loginctl reboot ;;
+  Shutdown) loginctl poweroff ;;
+esac

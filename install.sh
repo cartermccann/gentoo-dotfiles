@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ═══════════════════════════════════════════════════════════════
 #  atlas-dotfiles installer
-#  Surface Laptop Studio · Gentoo · MangoWM
+#  Surface Laptop Studio · Gentoo · Hyprland
 # ═══════════════════════════════════════════════════════════════
 set -uo pipefail
 
@@ -88,11 +88,23 @@ system/kernel/postinst.d/95-limine.install /etc/kernel/postinst.d/95-limine.inst
 system/dracut.conf.d/atlas.conf /etc/dracut.conf.d/atlas.conf
 system/btrbk/btrbk.conf /etc/btrbk/btrbk.conf
 system/conf.d/consolefont /etc/conf.d/consolefont
-system/wayland-sessions/mango.desktop /usr/share/wayland-sessions/mango.desktop
-system/portage/env/no-session-desktop.conf /etc/portage/env/no-session-desktop.conf
+system/wayland-sessions/auseklis.desktop /usr/share/wayland-sessions/auseklis.desktop
+system/portage/repos.conf/auseklis-local.conf /etc/portage/repos.conf/auseklis-local.conf
 system/portage/package.env/atlas /etc/portage/package.env/atlas
 system/udev/99-worklouder.rules /etc/udev/rules.d/99-worklouder.rules
 MAP
+    # The Hyprland/Auseklis desktop keeps its portage tweaks in their own files
+    # (auseklis-*, pond-*, perkons-*, ...) beside the atlas ones. Every file the
+    # repo carries in these dirs is part of the map, so adding one is just
+    # dropping it into system/portage/<dir>/.
+    local d f
+    for d in package.accept_keywords package.use package.license; do
+        for f in "$REPO_DIR"/system/portage/$d/*; do
+            [ -f "$f" ] || continue
+            [ "$(basename "$f")" = atlas ] && continue
+            printf 'system/portage/%s/%s /etc/portage/%s/%s\n' "$d" "${f##*/}" "$d" "${f##*/}"
+        done
+    done
 }
 
 # ── --harvest: refresh the seed from the live machine ──────────
@@ -133,13 +145,29 @@ run_harvest() {
 
     step "scripts (bin/ + dictation/)"
     local b
-    for b in atlas-theme atlas-svc atlas-wallpaper atlas-firmware-setup; do
+    for b in atlas-theme atlas-svc atlas-firmware-setup atlas-t3code-update atlas-iccmax; do
         [ -f "$HOME/.local/bin/$b" ] && cp -a "$HOME/.local/bin/$b" "$REPO_DIR/bin/$b"
+    done
+    # The Hyprland session's helpers. Globbed: a new auseklis-*/hypr-* script
+    # is part of the desktop, and a fresh machine needs it to log in.
+    for b in "$HOME"/.local/bin/auseklis-* "$HOME"/.local/bin/hypr-*; do
+        [ -f "$b" ] && cp -a "$b" "$REPO_DIR/bin/"
     done
     for b in toggle-dictation.sh setup-dictation.sh; do
         [ -f "$HOME/.local/bin/$b" ] && cp -a "$HOME/.local/bin/$b" "$REPO_DIR/dictation/$b"
     done
-    ok "pulled atlas-* + dictation scripts"
+    ok "pulled atlas-*, auseklis-*, hypr-* + dictation scripts"
+
+    step "auseklis-local overlay (/var/db/repos/auseklis-local)"
+    # Local ebuilds the desktop needs (pond-interface, vicinae-bin,
+    # acira-browser-bin). Not a git repo on the machine, so this copy IS the
+    # backup. Manifests come along; phases/10-packages.sh deploys it back.
+    if [ -d /var/db/repos/auseklis-local ]; then
+        rsync -a --delete /var/db/repos/auseklis-local/ "$REPO_DIR/system/repos/auseklis-local/" \
+            && ok "pulled auseklis-local"
+    else
+        warn "absent live: /var/db/repos/auseklis-local"
+    fi
 
     step "s6 service definitions (~/.config/s6)"
     # Definitions only — run and log/run. The supervise/ and event/ dirs are
@@ -553,7 +581,7 @@ if [ "$(id -u)" -eq 0 ]; then
     exit 1
 fi
 
-banner "atlas / Gentoo + MangoWM" "cobalt-glass desktop setup"
+banner "atlas / Gentoo + Hyprland" "cobalt-glass desktop setup"
 [ "$DRY_RUN" = "1" ] && warn "DRY RUN — nothing will be changed"
 info "phases: ${SELECTED[*]}"
 
@@ -574,4 +602,4 @@ banner "done" "run bin/setup-ly, then reboot"
 warn "ly is NOT installed by this script — it needs a Manifest workaround:"
 warn "    doas bash bin/setup-ly      (see README for why)"
 ok "Super+Space launcher · Super+Return ghostty · Super+Q close · Super+Shift+E exit"
-info "theme: Super+Alt+T   ·   dictation: Super+Alt+L   ·   clipboard: Super+V"
+info "menu: Super+Alt+Space   ·   keys: Super+/   ·   dictation: Super+Alt+L   ·   clipboard: Super+V"

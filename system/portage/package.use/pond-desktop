@@ -1,0 +1,5 @@
+dev-qt/qtbase vulkan opengl wayland
+dev-qt/qtdeclarative vulkan opengl wayland svg
+gui-apps/quickshell -crash-handler pam session-lock wayland hyprland layer-shell
+dev-qt/qtmultimedia vulkan opengl
+net-misc/networkmanager elogind

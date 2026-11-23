@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+set -eu
+state="${AUSEKLIS_SESSION_DIR:?}/record"
+exec 9>"$state.lock"
+flock 9
+recording() {
+  [[ -r "$state" ]] && read -r pid start < "$state" &&
+    [[ "$pid" =~ ^[0-9]+$ && -O "/proc/$pid" ]] &&
+    [[ "$(awk '{print $22}' "/proc/$pid/stat" 2>/dev/null)" == "$start" ]] &&
+    [[ "$(basename "$(readlink "/proc/$pid/exe")")" =~ ^(gpu-screen-recorder|wf-recorder)$ ]]
+}
+if [[ ${1:-} == --status ]]; then recording; exit; fi
+if [[ ${1:-} == --stop ]]; then
+  if recording; then kill -INT "$pid" 2>/dev/null || :; fi
+  exit 0
+fi
+if recording; then
+  kill -INT "$pid"
+  notify-send 'Finishing recording' "$HOME/Videos/Recordings"
+  exit
+fi
+mkdir -p "$HOME/Videos/Recordings"
+out="$HOME/Videos/Recordings/$(date +%Y%m%d-%H%M%S).mp4"
+monitor=$(hyprctl monitors -j | jq -er '.[] | select(.focused) | .name')
+if command -v wf-recorder >/dev/null; then
+  args=(wf-recorder -o "$monitor" -f "$out")
+  if [[ ${1:-} == --region ]]; then geometry=$(slurp) || exit; args+=(-g "$geometry"); fi
+elif command -v gpu-screen-recorder >/dev/null; then
+  args=(gpu-screen-recorder -w "$monitor" -f 60 -a default_output -o "$out")
+  if [[ ${1:-} == --region ]]; then geometry=$(slurp -f '%wx%h+%x+%y') || exit; args=(gpu-screen-recorder -w region -region "$geometry" -f 60 -a default_output -o "$out"); fi
+else
+  notify-send 'Screen recording unavailable' 'Install wf-recorder or gpu-screen-recorder'
+  exit 1
+fi
+"${args[@]}" 9>&- </dev/null >"$state.log" 2>&1 &
+pid=$!
+sleep 0.2
+if ! kill -0 "$pid" 2>/dev/null; then notify-send 'Recording failed' "See $state.log"; exit 1; fi
+printf '%s %s\n' "$pid" "$(awk '{print $22}' "/proc/$pid/stat")" > "$state"

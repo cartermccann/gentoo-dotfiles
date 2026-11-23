@@ -1,0 +1,5 @@
+#!/bin/sh
+export POND_PAM_SERVICE=pond-lock
+export POND_INTERFACE_DATA=/usr/share/pond-interface
+export FONTCONFIG_FILE=/usr/share/pond-interface/fonts.conf
+exec qs -p "/usr/share/pond-interface/shell" "$@"

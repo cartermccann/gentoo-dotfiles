@@ -1,0 +1,10 @@
+# Native desktop applications for the Hyprland sessions.
+media-video/mpv cdda dvd jpeg lcms pipewire wayland xv
+media-libs/vulkan-loader X wayland
+media-gfx/imv wayland webp gif
+media-gfx/inkscape X cdr exif jpeg spell wayland
+app-text/evince wayland
+app-text/poppler cairo
+dev-python/pillow webp tiff
+media-libs/tiff jpeg
+sci-libs/openblas cpudetection

@@ -1,0 +1,28 @@
+--- a/shell/audio/State.qml
++++ b/shell/audio/State.qml
+@@ -103,7 +103,12 @@
+   }
+ 
+   function receivePorts(text) {
+-    const server = JSON.parse(text);
++    if (!text.trim())
++      return;
++    let server;
++    try { server = JSON.parse(text); } catch (error) { return; }
++    if (!Array.isArray(server?.sinks) || !Array.isArray(server?.sources))
++      return;
+     const unplugged = {};
+     for (const device of server.sinks.concat(server.sources)) {
+       if (device.ports.length > 0 && device.ports.every(
+--- a/lockscreen/frontend/Layout.qml
++++ b/lockscreen/frontend/Layout.qml
+@@ -46,7 +46,8 @@
+     readonly property real canvasHeight: 1080
+     // Uniform scaling keeps the lock centered while wide layouts retain true
+     // physical screen edges for the reveal/power controls and footer copy.
+-    readonly property real layoutScale: Math.min(height / canvasHeight, width / 960)
++    readonly property real layoutScale: width > 0 && height > 0
++        ? Math.min(height / canvasHeight, width / 960) : 1
+     // A window can have a fractional scale even when Screen reports a rounded one.
+     readonly property real pixelScale: layoutScale * (Window.window?.devicePixelRatio ?? 1)
+ 

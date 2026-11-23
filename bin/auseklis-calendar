@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -eu
+script="$HOME/.config/auseklis/calendar.py"
+if pkill -u "$UID" -f "^python3 ${script//./\\.}$"; then exit 0; fi
+export LD_PRELOAD="libgtk4-layer-shell.so.0${LD_PRELOAD:+:$LD_PRELOAD}"
+export AUSEKLIS_HYPRCTL=hyprctl
+exec python3 "$script"

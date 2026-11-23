@@ -8,7 +8,7 @@
 #    atlas-theme list         list available themes
 #    atlas-theme get          print the current theme
 #    atlas-theme toggle       swap cobalt <-> cobalt-light (dark/light)
-#    atlas-theme              rofi picker
+#    atlas-theme              fuzzel picker
 # ═══════════════════════════════════════════════════════════════
 set -uo pipefail
 
@@ -28,8 +28,8 @@ render() {
   # shellcheck disable=SC1090
   source "$dir/colors.sh"
 
-  # ── waybar (GTK CSS named colors) ──
-  mkdir -p "$C/waybar"
+  # ── swaync (GTK CSS named colors) ──
+  mkdir -p "$C/swaync"
   # Material densities, composed here rather than in the stylesheet.
   #
   # GTK CSS can do alpha(@colour, 0.55) but the 0.55 cannot itself be a
@@ -60,7 +60,7 @@ render() {
     mat_tint="rgba(0,0,0,0.26)";       mat_tint_hi="rgba(0,0,0,0.42)"
   fi
 
-  cat > "$C/waybar/theme.css" <<EOF
+  cat > "$C/swaync/theme.css" <<EOF
 @define-color base #$BASE;
 @define-color surface #$SURFACE;
 @define-color surface2 #$SURFACE2;
@@ -78,8 +78,6 @@ render() {
 @define-color mat-tint $mat_tint;
 @define-color mat-tint-hi $mat_tint_hi;
 EOF
-  # swaync reuses the waybar palette
-  mkdir -p "$C/swaync"; cp "$C/waybar/theme.css" "$C/swaync/theme.css" 2>/dev/null || true
 
   # ── alacritty ──
   mkdir -p "$C/alacritty"
@@ -122,88 +120,10 @@ EOF
     for i in "${!vars[@]}"; do echo "palette = $i=#${!vars[$i]}"; done
   } > "$C/ghostty/theme.conf"
 
-  # ── rofi ──
-  # The -glass variants carry their alpha in the colour itself. rasi has no
-  # alpha()/rgba-mix function, so a translucent surface cannot be composed in
-  # the stylesheet the way waybar's GTK CSS does it -- it has to be emitted
-  # here, per theme.
-  #
-  # Dark surfaces run thin (73 = 45%, 8c = 55%). They can afford to: a dark
-  # material over a bright wallpaper still wins the blend and keeps its text.
-  #
-  # Glass has to be mode-aware, and this is not cosmetic.
-  #
-  # A dark surface at 66% over a bright wallpaper still reads dark, because the
-  # dark base wins the blend. A LIGHT surface at 66% over that same wallpaper
-  # does not -- it turns into a bright wash with near-white text on it, which
-  # is illegible. Emitting one alpha for both modes made cobalt-light unusable
-  # the moment the launcher went translucent.
-  #
-  # So light themes get a much higher opacity (e6/f2 vs a8/b3) and DARK
-  # hairlines. This mirrors how macOS handles it: light materials are far more
-  # opaque than dark ones and separate themselves with a subtle dark divider
-  # rather than a lit edge, because a white specular edge is invisible on white.
-  #
-  # bar_tint is the other half of this. An element INSIDE a translucent panel
-  # must not carry its own alpha over the wallpaper -- the two layers multiply
-  # and the inner one turns murky and darker than either. Apple is explicit
-  # that stacking materials looks wrong. So inner surfaces are a TINT: a wash
-  # of white (dark mode) or black (light mode) that lightens or darkens the
-  # material already there, compositing against the panel rather than the
-  # desktop behind it.
-  local bg_a bar_a sel_a hair hair_lit bar_tint
-  if [ "${MODE:-dark}" = "light" ]; then
-    bg_a=e6; bar_a=f2; sel_a=2e; hair="#0000001a"; hair_lit="#00000026"
-    bar_tint="#00000012"
-  else
-    bg_a=73; bar_a=8c; sel_a=4d; hair="#ffffff1a"; hair_lit="#ffffff33"
-    bar_tint="#ffffff14"
-  fi
-
-  mkdir -p "$C/rofi"
-  cat > "$C/rofi/theme.rasi" <<EOF
-* {
-    bg:       #$BASE;
-    bg-alt:   #$SURFACE;
-    fg:       #$TEXT;
-    fg-alt:   #$SUBTEXT;
-    accent:   #$ACCENT;
-    urgent:   #$T1;
-
-    /* glass surfaces — alpha differs by mode, see bin/atlas-theme */
-    bg-glass:   #${BASE}${bg_a};
-    bar-glass:  #${SURFACE}${bar_a};
-    sel-glass:  #${ACCENT}${sel_a};
-    bar-tint:   ${bar_tint};
-    hair:       ${hair};
-    hair-lit:   ${hair_lit};
-}
-EOF
-
-  # ── mango (window borders, sourced by config.conf) ──
-  mkdir -p "$C/mango"
-  cat > "$C/mango/theme.conf" <<EOF
-rootcolor=0x${GROUND}ff
-bordercolor=0x${SURFACE2}ff
-focuscolor=0x${ACCENT}ff
-urgentcolor=0x${T1}ff
-dropcolor=0x${T2}55
-splitcolor=0x${T1}ff
-maximizescreencolor=0x${T3}ff
-scratchpadcolor=0x${T5}ff
-globalcolor=0x${T6}ff
-overlaycolor=0x${T2}ff
-EOF
-
-  # ── lock screen: NOT themed here (removed 2026-08-06) ──
-  # swaylock used to be generated at this point. The lock screen is now gtklock,
-  # and it is deliberately NOT theme-tracked: the contract is "lock follows Ly",
-  # i.e. it stays cobalt-dark on every theme so the lock and login screens always
-  # agree with each other. Its colours are hand-copied from /etc/ly/config.ini.
-  #
-  # Everything for it lives in ~/.config/gtklock (style.css, layout.ui,
-  # colormix.c/.so, config.ini). Do not add a block here to regenerate any of
-  # them -- that would reintroduce exactly the coupling this removed.
+  # ── lock screen: NOT themed here ──
+  # The lock screen is hyprlock (~/.config/hypr/hyprlock.conf); the bar,
+  # launcher and notifications of the Hyprland session carry the Auseklis
+  # palette (~/.config/auseklis). atlas-theme deliberately leaves them alone.
 
   # ── neovim (tracked colourscheme + generated palette) ──
   # colors/atlas.lua derives every syntax role from these slots -- see
@@ -234,7 +154,6 @@ EOF
       && mv "$C/nvim/lua/atlas/palette.lua.tmp" "$C/nvim/lua/atlas/palette.lua"
   fi
 
-  # export for the wallpaper step
   # ── starship (tracked body + generated palette) ──
   # starship has no include mechanism, so the file is assembled here.
   # ORDER MATTERS: [palettes.atlas] is a TOML table, so everything after it
@@ -270,20 +189,15 @@ EOF
 }
 
 reload() {
-  # bar / notifications / terminals — best-effort, never fail the switch
-  pkill -SIGUSR2 waybar   2>/dev/null || true
+  # notifications / terminals — best-effort, never fail the switch
   pkill -USR2 ghostty     2>/dev/null || true   # ghostty reloads config on SIGUSR2
   swaync-client -rs       2>/dev/null || true   # reload swaync css
   # nvim needs nothing here: colors/atlas.lua watches lua/atlas/ and re-sources
   # itself when render() rewrites palette.lua. Signalling it would mean finding
   # every instance across every tmux pane; letting it watch is simpler and works
   # for editors started after the switch too.
-  # Wallpaper: delegate. This used to kill swaybg and restart it with a flat
-  # colour, throwing the image away on every theme switch.
-  "$HOME/.local/bin/atlas-wallpaper" 2>/dev/null || true
-  # mango reads window-border colours from theme.conf on config reload;
-  # trigger it if mango exposes an IPC, else it applies on Super+Shift+R.
-  command -v mangomsg >/dev/null 2>&1 && mangomsg reload 2>/dev/null || true
+  # Wallpaper is owned by the Hyprland session (awww, see
+  # ~/.config/hypr/session-autostart). Not touched on theme switch.
 }
 
 set_theme() {
@@ -291,7 +205,7 @@ set_theme() {
   [ -d "$THEMES_DIR/$name" ] || die "unknown theme '$name' (try: atlas-theme list)"
 
   # The lock covers ONLY the file writing. It must not cover reload(), because
-  # reload spawns long-lived children (swaybg) that INHERIT the lock file
+  # reload may spawn long-lived children that INHERIT the lock file
   # descriptor and then hold the lock for as long as they run -- deadlocking
   # every later invocation. Scoping the lock to a subshell also guarantees the
   # fd is closed on exit even if render() fails.
@@ -310,9 +224,13 @@ set_theme() {
 }
 
 pick() {
-  command -v rofi >/dev/null 2>&1 || die "rofi not installed"
-  local choice
-  choice="$(list | rofi -dmenu -i -p "theme" -theme-str '* { width: 360px; }')" || exit 0
+  command -v fuzzel >/dev/null 2>&1 || die "fuzzel not installed"
+  local choice cfg="$C/auseklis/fuzzel/hypr.ini"
+  if [ -f "$cfg" ]; then
+    choice="$(list | fuzzel --dmenu --config "$cfg" --prompt "theme ")" || exit 0
+  else
+    choice="$(list | fuzzel --dmenu --prompt "theme ")" || exit 0
+  fi
   [ -n "$choice" ] && set_theme "$choice"
 }
 

@@ -1,0 +1,4 @@
+dev-qt/qttools qml vulkan
+dev-python/pyqt6 bluetooth opengl qml quick svg vulkan wayland webchannel
+net-misc/networkmanager bluetooth policykit
+sci-libs/libqalculate icu

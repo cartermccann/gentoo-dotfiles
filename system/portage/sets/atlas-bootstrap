@@ -17,7 +17,7 @@
 dev-vcs/git
 
 # phases/10-packages.sh:98 — enables the GURU overlay, which is where
-# nerdfonts, sd, watchexec and mangowm come from. Remove this and roughly a
+# nerdfonts, sd, watchexec, fuzzel, awww and swayosd come from. Remove this and roughly a
 # dozen atoms in atlas-core stop resolving.
 app-eselect/eselect-repository
 

@@ -49,7 +49,7 @@ echo "==> re-digesting the ebuild (see the note at the top of this file)"
 if ! ebuild --force "$EBUILD" manifest; then
     echo
     echo "  re-digest FAILED. ly was not installed and nothing was changed." >&2
-    echo "  Log in on a TTY and run 'exec mango' if you need the desktop." >&2
+    echo "  Log in on a TTY and run ~/.local/bin/auseklis-hypr-session if you need the desktop." >&2
     exit 1
 fi
 echo "  new recorded size: $(awk '/ly-1.4.1.tar.gz/{print $3}' \
@@ -93,6 +93,6 @@ cat <<'NOTE'
   Reboot to use it.
 
   ly runs on tty2. If it fails to come up, Ctrl+Alt+F1 still gives a console
-  (c1 in /etc/inittab is untouched), and `exec mango` starts the desktop
+  (c1 in /etc/inittab is untouched), and `~/.local/bin/auseklis-hypr-session` starts the desktop
   directly — a TTY login is the fallback.
 NOTE

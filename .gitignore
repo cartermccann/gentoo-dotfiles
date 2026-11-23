@@ -4,11 +4,8 @@
 
 # theme files generated into the config dirs by `atlas-theme`
 # (source of truth is themes/*/colors.sh + the atlas-theme renderer)
-config/waybar/theme.css
 config/alacritty/theme.toml
 config/ghostty/theme.conf
-config/rofi/theme.rasi
-config/mango/theme.conf
 config/swaync/theme.css
 config/nvim/lua/atlas/palette.lua
 config/nvim/lua/atlas/palette.lua.tmp
@@ -18,9 +15,6 @@ config/nvim/lua/atlas/palette.lua.tmp
 # the checkout dirty every time you dismiss a changelog.
 config/nvim/lazyvim.json
 
-# local wallpaper binaries (drop your own in config/mango/wallpaper/)
-config/mango/wallpaper/*
-!config/mango/wallpaper/.gitkeep
 
 # fish runtime state — written by fish itself and by tool `init` snippets
 # (atuin/opencode drop files here). ~/.config/fish symlinks INTO this repo,

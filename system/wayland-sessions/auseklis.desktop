@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=Hyprland (Auseklis)
+Comment=Hyprland with the Auseklis Waybar desktop
+Exec=/home/cjm/.local/bin/auseklis-hypr-session
+TryExec=start-hyprland
+Type=Application

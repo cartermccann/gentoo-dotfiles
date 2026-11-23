@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+set -eu
+state="${XDG_CACHE_HOME:-$HOME/.cache}/auseklis"
+cache="$state/portage-review.json"
+case ${1:-status} in
+    status)
+        if [[ -s $cache ]] && jq -ce 'select((.text|type) == "string" and (.tooltip|type) == "string")' "$cache" 2>/dev/null; then
+            exit 0
+        fi
+        jq -cn '{text:"UPD",tooltip:"Review available Gentoo updates",class:"waiting"}'
+        ;;
+    review)
+        mkdir -p "$state"
+        exec 9>"$state/portage-review.lock"
+        flock -n 9 || { echo 'A Portage review is already running.'; exit 1; }
+        result=$(mktemp "$state/review.XXXXXXXX")
+        output=$(mktemp "$state/status.XXXXXXXX")
+        trap 'rm -f -- "$result" "$output"' EXIT
+        set -o pipefail
+        if emerge --pretend --verbose --update --deep --newuse --color=n @world 2>&1 | tee "$result"; then
+            count=$(awk '/^\[(ebuild|binary)/ {n++} END {print n+0}' "$result")
+            jq -cn --argjson count "$count" --arg checked "$(date '+%b %d %H:%M')" \
+                '{text:(if $count>0 then "UPD "+($count|tostring) else "UPD" end),
+                  tooltip:("Last Portage review: "+($count|tostring)+" package merges · "+$checked),class:"on"}' > "$output"
+        else
+            jq -cn '{text:"UPD ?",tooltip:"Portage review needs attention",class:"waiting"}' > "$output"
+        fi
+        mv -- "$output" "$cache"
+        read -r -p 'Press Enter to close' || :
+        ;;
+    menu)
+        action=$(printf '%s\n' 'Review @world changes' 'Update @world interactively' | fuzzel --dmenu --config "$HOME/.config/auseklis/fuzzel/hypr.ini" --prompt='Portage › ') || exit
+        case $action in
+            'Review @world changes') exec ghostty --class=TUI.float -e auseklis-updates review ;;
+            'Update @world interactively') exec ghostty --class=TUI.float -e doas emerge -avuDN @world ;;
+        esac
+        ;;
+    *) exit 2 ;;
+esac

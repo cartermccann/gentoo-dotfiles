@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Granola Notes (Web)
+Comment=Open your Granola meeting notes in the browser
+Icon=web-browser
+Exec=xdg-open https://notes.granola.ai/
+Terminal=false
+Categories=Office;

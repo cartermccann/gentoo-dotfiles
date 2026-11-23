@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=Hyprland (Pond)
+Comment=Pond shell on Hyprland
+Type=Application
+Exec=/usr/bin/pond-desktop
+TryExec=/usr/bin/pond-shell

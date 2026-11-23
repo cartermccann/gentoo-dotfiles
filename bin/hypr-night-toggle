@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -eu
+temperature=$(hyprctl hyprsunset temperature 2>/dev/null) || exit 1
+[[ $temperature =~ ^[1-9][0-9]{3,4}$ ]] && (( temperature <= 20000 )) || exit 1
+if [[ ${1:-} == --active ]]; then
+    (( temperature < 6000 ))
+elif (( temperature < 6000 )); then
+    hyprctl hyprsunset temperature 6500
+    hyprctl hyprsunset identity
+else
+    hyprctl hyprsunset temperature 3500
+fi

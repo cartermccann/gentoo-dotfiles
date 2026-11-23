@@ -1,0 +1,4 @@
+media-libs/freetype harfbuzz
+dev-qt/qtbase opengl wayland
+dev-qt/qttools opengl
+app-text/xmlto text

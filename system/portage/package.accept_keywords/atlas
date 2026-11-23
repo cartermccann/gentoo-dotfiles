@@ -1,5 +1,3 @@
-gui-wm/mangowm ~amd64
-gui-libs/scenefx ~amd64
 x11-terms/ghostty ~amd64
 gui-apps/swaync ~amd64
 x11-misc/ly ~amd64
@@ -14,7 +12,6 @@ sys-boot/limine ~amd64
 =dev-lang/zig-bin-0.15.2 ~amd64
 =app-misc/brightnessctl-0.5.1 ~amd64
 =gui-apps/wtype-0.4 ~amd64
-=gui-apps/wlsunset-0.4.0 ~amd64
 # Pulled in by x11-terms/ghostty[wayland], not requested directly, which is why
 # it never appeared in a set and the per-atom visibility check could not see it:
 # that check asks about declared atoms, and this is a dependency of one. Found
@@ -94,15 +91,6 @@ dev-vcs/lazygit ~amd64
 games-misc/cbonsai ~amd64
 sys-apps/sd ~amd64
 
-# Lock screen (added 2026-08-06, replaced swaylock). Both lines are required:
-# gtklock pulls gtk-session-lock, which is also GURU-only, and portage stops at
-# the first unsatisfiable atom -- so keywording only gtklock gets you a second
-# mask error rather than a working emerge. gtk-session-lock also ships a 9999
-# live ebuild that sets KEYWORDS only in its non-live branch; it stays masked as
-# "missing keyword" no matter what, and portage correctly picks 0.2.0-r6.
-gui-libs/gtk-session-lock ~amd64
-gui-apps/gtklock ~amd64
-
 # These three are from ::gentoo, NOT GURU, so the "GURU stabilises nothing"
 # reasoning does not explain them: they are simply Rust CLI tools the main tree
 # has never stabilised on amd64. Worth keeping separate, because if one of them
@@ -110,3 +98,4 @@ gui-apps/gtklock ~amd64
 app-shells/zoxide ~amd64
 dev-util/difftastic ~amd64
 sys-fs/duf ~amd64
+*/*::hyproverlay ~amd64

@@ -1,4 +1,3 @@
-x11-misc/rofi wayland
 # bluetooth builds the bluez5 SPA plugin (/usr/lib64/spa-0.2/bluez5), which is
 # the ONLY thing that turns a BlueZ-connected headset into a PipeWire sink.
 # Without it BlueZ still pairs and connects happily and `bluetoothctl` looks
@@ -36,13 +35,8 @@ sys-auth/seatd elogind
 # The base profile builds gdk-pixbuf with USE="-jpeg -gif -tiff", so it ships
 # loaders for bmp/ico/tga/xpm and nothing anyone actually uses. Every GTK app
 # that renders a jpg silently fails to "recognize the image file format" --
-# swaybg, thunar thumbnails, image previews.
+# thunar thumbnails, image previews.
 x11-libs/gdk-pixbuf jpeg gif tiff
-
-# ── wallpaper ──────────────────────────────────────────────────
-# Without gdk-pixbuf, swaybg is PNG-only: it starts, fails to decode any
-# jpg, and leaves a blank screen with the error only in its own stderr.
-gui-apps/swaybg gdk-pixbuf
 
 # ── waybar modules ─────────────────────────────────────────────
 # The base profile builds waybar with nearly every backend off, which makes
@@ -193,23 +187,3 @@ media-sound/easyeffects -doc
 # Found 2026-08-05 by dry-running it immediately after declaring it, which is
 # the only reason it was not discovered mid-cleanup on some future kernel bump.
 app-admin/eclean-kernel zstd
-
-# swayidle needs a login-manager backend or it REFUSES TO START, rather than
-# degrading. config/mango/autostart.sh runs it with `before-sleep`, and with
-# neither USE flag set that argument is fatal:
-#
-#   [Line 729] before-sleep not supported: swayidle was compiled with neither
-#              systemd nor elogind support.        -> exit 255
-#
-# So swayidle has been dying at every login since this machine was built, and
-# the 5-minute idle lock has never once fired. Nothing reported it: autostart's
-# `run` helper backgrounds the process and never checks that it survived, so a
-# service that exits immediately looks exactly like one that started.
-#
-# elogind, not systemd: this box is OpenRC, and sys-auth/elogind is already
-# installed and in the boot runlevel.
-#
-# Found 2026-08-05 while checking why swayidle was down after a reboot. It was
-# NOT the D-Bus/session-wrapper bug being chased at the time -- that one was
-# real and separate, and this was hiding behind it.
-gui-apps/swayidle elogind

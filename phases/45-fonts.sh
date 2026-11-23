@@ -9,7 +9,7 @@
 # this script rather than done by hand so it is reproducible.
 #
 # THE TRAP, and it is the same one that bit the ly clock: a UI font does NOT
-# carry Nerd Font icon glyphs. waybar and rofi draw their module icons from the
+# carry Nerd Font icon glyphs. waybar and fuzzel draw their module icons from the
 # Material Design range (U+F0425 power, U+F033E lock, ...), and NOTHING outside
 # a patched Nerd Font has them. So every UI surface must specify a font STACK
 # with JetBrainsMono Nerd Font as the fallback, never Geist alone -- otherwise
@@ -77,5 +77,5 @@ fi
 if fc-list ':charset=F0425' family 2>/dev/null | grep -qi nerd; then
     ok "Nerd Font icon range intact (U+F0425)"
 else
-    warn "no font carries U+F0425 — waybar/rofi icons will render as boxes"
+    warn "no font carries U+F0425 — waybar/fuzzel icons will render as boxes"
 fi

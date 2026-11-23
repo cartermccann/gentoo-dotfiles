@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+set -eu
+: "${AUSEKLIS_SESSION_DIR:?Launch from the Hyprland session}"
+state="$AUSEKLIS_SESSION_DIR/waybar.pid"
+conf="${XDG_CONFIG_HOME:-$HOME/.config}/auseklis/waybar"
+case "${1:-start}" in
+    start)
+        exec 9>"$AUSEKLIS_SESSION_DIR/waybar.lock"
+        flock -n 9 || exit 0
+        printf '%s\n' "$$" > "$state"
+        exec waybar --config "$conf/config" --style "$conf/style.css"
+        ;;
+    reload|toggle)
+        pid=$(cat "$state" 2>/dev/null || true)
+        if [[ "$pid" =~ ^[0-9]+$ ]] && [[ $(cat "/proc/$pid/comm" 2>/dev/null) == waybar ]] &&
+            grep -zFxq "AUSEKLIS_SESSION_DIR=$AUSEKLIS_SESSION_DIR" "/proc/$pid/environ"; then
+            if [[ "$1" == reload ]]; then kill -USR2 "$pid"; else kill -USR1 "$pid"; fi
+        else
+            exec "$0" start
+        fi
+        ;;
+    *) exit 2 ;;
+esac

@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+TS=tailscale
+case "$1" in
+  status)
+    J=$($TS status --json 2>/dev/null) || { echo '{"text":"TS OFF","class":"off","tooltip":"tailscaled unreachable"}'; exit; }
+    STATE=$(printf '%s' "$J" | jq -r .BackendState)
+    if [ "$STATE" != Running ]; then
+      echo '{"text":"TS OFF","class":"off","tooltip":"Tailscale is down · right-click to connect"}'; exit
+    fi
+    # jq builds the JSON so hostnames with quotes can't break it. Online
+    # peers are listed; offline ones are only counted (a tailnet collects
+    # dozens of dormant devices). Peers are named by their MagicDNS label,
+    # which follows an admin-console rename; HostName is whatever the
+    # device reports about itself ("Pixel 11 Pro XL").
+    printf '%s' "$J" | jq -c '
+      def name: ((.DNSName // "") | split(".")[0]) as $d | if $d == "" then .HostName else $d end;
+      [(.Peer // {})[]] as $p
+      | ([$p[] | select(.ExitNode) | name][0]) as $exit
+      | ([$p[] | select(.Online) | "● \(name)"] | sort) as $on
+      | ([$p[] | select(.Online | not)] | length) as $off
+      | (if any($p[]; name == "perkons" and .Online) then "perkons: online" else "perkons: offline" end) as $perkons
+      | { text: (if $exit then "TS EXIT" else "TS ON" end),
+          class: (if $exit then "exit" else "on" end),
+          # perkons is the other machine this flake builds; name it outright.
+          tooltip: ((if $exit then ["exit node: \($exit)"] else [] end)
+                    + [$perkons, ""] + $on + ["\($off) offline"] | join("\n")) }'
+    ;;
+  toggle)
+    if [ "$($TS status --json 2>/dev/null | jq -r .BackendState)" = Running ]; then $TS down; else $TS up; fi
+    ;;
+  menu)
+    J=$($TS status --json 2>/dev/null) || exit 1
+    SELF=$(printf '%s' "$J" | jq -r .Self.HostName)
+    EXIT=$(printf '%s' "$J" | jq -r '[(.Peer // {})[] | select(.ExitNode) | .HostName][0] // "none"')
+    PEERS=$(printf '%s' "$J" | jq -r '[(.Peer // {})[]] | sort_by((.Online | not), .HostName) | .[] | "\(if .Online then "●" else "○" end) \(.HostName)"')
+    PICK=$(printf 'Exit node: %s\nCopy IP · %s\nSend file (Taildrop)\n%s\nDisconnect\n' "$EXIT" "$SELF" "$PEERS" \
+      | fuzzel --dmenu --config "$HOME/.config/auseklis/fuzzel/hypr.ini" --prompt="tailscale › ")
+    case "$PICK" in
+      "Exit node:"*)
+        NODE=$( (echo none; printf '%s' "$J" | jq -r '(.Peer // {})[] | select(.ExitNodeOption and .Online) | .HostName') \
+          | fuzzel --dmenu --config "$HOME/.config/auseklis/fuzzel/hypr.ini" --prompt="exit node › ")
+        [ -n "$NODE" ] || exit 0
+        [ "$NODE" = none ] && NODE=""
+        $TS set --exit-node="$NODE" && notify-send -a tailscale "Exit node" "${NODE:-none}" ;;
+      "Copy IP"*)
+        $TS ip -4 | head -1 | wl-copy && notify-send -a tailscale "Copied" "$SELF IP" ;;
+      "Send file"*)
+        TO=$(printf '%s' "$J" | jq -r '(.Peer // {})[] | select(.Online) | .HostName' | fuzzel --dmenu --config "$HOME/.config/auseklis/fuzzel/hypr.ini" --prompt="send to › ")
+        [ -n "$TO" ] || exit 0
+        FILE=$(fd -t f . ~/Downloads ~/Pictures/Screenshots ~/Videos/Recordings --changed-within 30d 2>/dev/null \
+          | head -200 | fuzzel --dmenu --config "$HOME/.config/auseklis/fuzzel/hypr.ini" --prompt="file › ")
+        [ -n "$FILE" ] || exit 0
+        $TS file cp "$FILE" "$TO:" && notify-send -a tailscale "Sent to $TO" "$(basename "$FILE")" ;;
+      "● "*|"○ "*)
+        HOST=${PICK#* }
+        IP=$(printf '%s' "$J" | jq -r --arg h "$HOST" '(.Peer // {})[] | select(.HostName == $h) | .TailscaleIPs[0]')
+        printf '%s' "$IP" | wl-copy && notify-send -a tailscale "Copied $HOST" "$IP" ;;
+      Disconnect) $TS down ;;
+    esac
+    ;;
+esac

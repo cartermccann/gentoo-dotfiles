@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+CAFF="${AUSEKLIS_SESSION_DIR:?}/caffeine.pid"
+caffeine_active() {
+    [[ -r "$CAFF" ]] && read -r caffeine_pid caffeine_start < "$CAFF" &&
+        [[ "$caffeine_pid" =~ ^[0-9]+$ ]] &&
+        [[ "$(awk '{print $22}' "/proc/$caffeine_pid/stat" 2>/dev/null)" == "$caffeine_start" ]] &&
+        grep -zFxq "AUSEKLIS_SESSION_DIR=$AUSEKLIS_SESSION_DIR" "/proc/$caffeine_pid/environ" 2>/dev/null
+}
+release_caffeine() {
+    if caffeine_active; then kill "$caffeine_pid" 2>/dev/null || :; fi
+    rm -f -- "$CAFF"
+}
+recorder_active() {
+    local pid comm
+    [[ -f "$1" ]] && read -r pid < "$1" && [[ "$pid" =~ ^[1-9][0-9]*$ ]] || return 1
+    read -r comm 2>/dev/null < "/proc/$pid/comm" || return 1
+    case "$comm" in pw-record|parecord|arecord) return 0 ;; *) return 1 ;; esac
+}
+dictation_state="$HOME/.local/state/parakeet-dictation"
+
+active() {
+  case "$1" in
+    dictation) recorder_active "$dictation_state/recorder.pid" || recorder_active "$dictation_state/live-recorder.pid" ;;
+    record)    hypr-record --status ;;
+    night)     hypr-night-toggle --active ;;
+    caffeine)  caffeine_active ;;
+    dnd)       [ "$(swaync-client -D 2>/dev/null)" = true ] ;;
+    *) return 1 ;;
+  esac
+}
+
+glyph() {
+  case "$1" in
+    dictation) echo "󰍬" ;; record) echo "󰑊" ;; night) echo "󰖔" ;;
+    caffeine) echo "󰅶" ;; dnd) echo "󰂛" ;;
+  esac
+}
+label() {
+  case "$1" in
+    dictation) echo "Dictation · Super+Alt+L" ;; record) echo "Screen recording · Super+Alt+R" ;;
+    night) echo "Night light · Super+Ctrl+N" ;; caffeine) echo "Caffeine: screen stays on" ;;
+    dnd) echo "Do not disturb" ;;
+  esac
+}
+
+case "$1" in
+  release-caffeine) release_caffeine ;;
+  # Exit status only: lets the Auseklis menu tick active modes.
+  is) active "$2" ;;
+  status)
+    MODE=$2; VIEW=$3
+    if active "$MODE"; then ON=1; else ON=0; fi
+    CLASS=on; [ "$MODE" = dictation ] || [ "$MODE" = record ] && CLASS=live
+    if [ "$VIEW" = on ] && [ $ON = 1 ]; then
+      printf '{"text":"%s","tooltip":"%s","class":"%s"}\n' "$(glyph "$MODE")" "$(label "$MODE")" "$CLASS"
+    elif [ "$VIEW" = peek ] && [ $ON = 0 ]; then
+      printf '{"text":"%s","tooltip":"%s (off)","class":"peek"}\n' "$(glyph "$MODE")" "$(label "$MODE")"
+    else
+      echo '{"text":""}'
+    fi
+    ;;
+  toggle)
+    case "$2" in
+      dictation)
+        if recorder_active "$dictation_state/live-recorder.pid"; then
+          ~/.local/bin/toggle-dictation-live.sh
+        else
+          ~/.local/bin/toggle-dictation.sh
+        fi ;;
+      record)    hypr-record ;;
+      night)     hypr-night-toggle || exit $? ;;
+      caffeine)
+        exec 9>"$CAFF.lock"; flock 9
+        if caffeine_active; then
+          release_caffeine
+        else
+          elogind-inhibit --what=idle --who=auseklis --why="caffeine (bar)" sleep infinity 9>&- &
+          caffeine_pid=$!
+          printf '%s %s\n' "$caffeine_pid" "$(awk '{print $22}' "/proc/$caffeine_pid/stat")" > "$CAFF"; disown
+        fi ;;
+      dnd)   swaync-client -d -sw >/dev/null ;;
+    esac
+    sleep 0.2
+    true
+    ;;
+esac

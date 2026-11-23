@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+set -eu
+files=()
+declare -A first_path
+for root in "$HOME/wallpapers" "${XDG_DATA_HOME:-$HOME/.local/share}/wallpapers" "$HOME/Pictures/Wallpapers"; do
+  [[ -d "$root" ]] || continue
+  while IFS= read -r -d '' image; do
+    relative=${image#"$root/"}
+    if [[ -v "first_path[$relative]" ]] && cmp -s -- "${first_path[$relative]}" "$image"; then
+      continue
+    fi
+    first_path[$relative]=$image
+    files+=("$image")
+  done < <(find -L "$root" -type f \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.webp' \) -print0)
+done
+(( ${#files[@]} )) || { notify-send Wallpaper 'No images in your wallpaper folders'; exit 1; }
+choice=$(printf '%s\n' "${files[@]}" | fuzzel --dmenu --index --config "$HOME/.config/auseklis/fuzzel/hypr.ini" --prompt='Wallpaper › ') || exit 0
+[[ "$choice" =~ ^[0-9]+$ ]] && ((choice < ${#files[@]})) || exit 1
+dir="$HOME/.local/share/auseklis"
+mkdir -p "$dir"
+img=$(mktemp "$dir/.wallpaper-XXXXXX.png")
+trap 'rm -f -- "$img"' EXIT
+python3 - "${files[choice]}" "$img" <<'PY'
+from PIL import Image, ImageOps
+import sys
+with Image.open(sys.argv[1]) as image:
+    ImageOps.exif_transpose(image).convert("RGB").save(sys.argv[2], "PNG")
+PY
+awww img "$img" --transition-type grow --transition-duration .7
+mv -f -- "$img" "$dir/wallpaper.png"

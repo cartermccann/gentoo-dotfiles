@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# atlas-iccmax [AMPS] — show or set the CPU PL4 / ICCmax limit (RAPL powercap peak_power).
+# Surface firmware drops it to 15 on a weak power source (USB-C dock) → ~500 MHz.
+# The atlas-iccmax OpenRC service holds it at 100 while enabled (temporary, until a
+# proper Surface charger); setting a different value here is overridden within 10s
+# unless that service is stopped.
+F=/sys/class/powercap/intel-rapl:0/constraint_2_power_limit_uw
+[ -n "$1" ] && echo "$(( $1 * 1000000 ))" | doas tee "$F" >/dev/null
+echo "ICCmax/PL4: $(( $(cat $F) / 1000000 )) A   guard service: $(rc-service atlas-iccmax status 2>/dev/null | awk '{print $NF}')"
+grep MHz /proc/cpuinfo | awk '{s+=$4}END{printf "avg clock: %.0f MHz\n", s/NR}'
+b=/sys/class/power_supply/BAT1; echo "battery: $(cat $b/status) $(( $(cat $b/power_now)/1000000 )) W, $(cat $b/capacity)%"

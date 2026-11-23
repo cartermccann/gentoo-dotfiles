@@ -6,9 +6,8 @@ source "$REPO_DIR/lib/common.sh"
 
 step "atlas-theme switcher"
 run mkdir -p "$HOME/.local/bin"
-run chmod +x "$REPO_DIR/bin/atlas-theme" "$REPO_DIR/bin/atlas-wallpaper"
+run chmod +x "$REPO_DIR/bin/atlas-theme"
 seed_copy "$REPO_DIR/bin/atlas-theme"     "$HOME/.local/bin/atlas-theme"
-seed_copy "$REPO_DIR/bin/atlas-wallpaper" "$HOME/.local/bin/atlas-wallpaper"
 
 step "themes"
 # Live home for palettes (contract flipped 2026-08-05): atlas-theme reads
@@ -23,8 +22,8 @@ if [ "$DRY_RUN" = "1" ]; then
     info "[dry-run] atlas-theme set cobalt"
 else
     "$HOME/.local/bin/atlas-theme" set cobalt \
-        || warn "theme render had issues — re-run 'atlas-theme set cobalt' inside a Mango session"
+        || warn "theme render had issues — re-run 'atlas-theme set cobalt' inside the Hyprland session"
 fi
 
 ok "theme phase complete"
-info "switch: 'atlas-theme pick' (Super+Alt+T) · toggle light/dark (Super+Shift+T) · list: 'atlas-theme list'"
+info "switch: 'atlas-theme pick' · toggle light/dark: 'atlas-theme toggle' · list: 'atlas-theme list'"

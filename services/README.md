@@ -28,7 +28,7 @@ OpenRC lacking the feature:
 - **Per-service log rotation.** Each service gets its own `s6-log` with a
   bounded on-disk size, which is why `atlas-svc log <name>` is one command.
 - **The scan directory dies with the session**, because `s6-svscan` is a child
-  of `config/mango/autostart.sh`. That is the property the first paragraph is
+  of `~/.config/hypr/session-autostart`. That is the property the first paragraph is
   actually about, and it is a consequence of *where* the supervisor is started,
   not of which supervisor it is.
 
@@ -50,7 +50,7 @@ Definitions LIVE at `~/.config/s6/<name>` (contract flipped 2026-08-05; the
 directories in this repo's `services/` are only the seed a fresh machine
 starts from). `phases/35-services.sh` seeds them and symlinks each one into
 the scan directory at `~/.local/state/s6/scan`, and
-`config/mango/autostart.sh` starts one `s6-svscan` over it when the session
+`~/.config/hypr/session-autostart` starts one `s6-svscan` over it when the session
 comes up. s6 then keeps every service running, restarts it when it dies, and
 never gives up. s6 writes its `supervise/` and `event/` runtime dirs into
 `~/.config/s6/<name>/` through the scan link — that is s6's own layout,

@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -eu
+# Advertise Pond as this login's notification owner, including shell restarts.
+export XDG_DATA_DIRS="$HOME/.config/auseklis/share:/usr/share/pond-interface/session:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+export PATH="$HOME/.config/auseklis/bin:$HOME/.local/bin:$PATH"
+exec "$HOME/.local/bin/auseklis-hypr-session" pond

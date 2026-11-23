@@ -1,0 +1,280 @@
+[
+  {
+    "id": "apps",
+    "glyph": "󰀻",
+    "label": "Apps",
+    "hint": "Super+Space"
+  },
+  {
+    "id": "apps.all",
+    "glyph": "󰀻",
+    "label": "All apps",
+    "hint": "launcher",
+    "action": "fuzzel --config $HOME/.config/auseklis/fuzzel/hypr.ini"
+  },
+  {
+    "id": "apps.zen",
+    "glyph": "󰈹",
+    "label": "Zen",
+    "hint": "focus or open",
+    "action": "auseklis-focus-or-launch '^zen' zen"
+  },
+  {
+    "id": "apps.codex",
+    "glyph": "󰚩",
+    "label": "Codex",
+    "hint": "focus or open",
+    "action": "auseklis-focus-or-launch '^codex-desktop$' gtk-launch codex-desktop"
+  },
+  {
+    "id": "apps.claude",
+    "glyph": "󰚩",
+    "label": "Claude",
+    "hint": "focus or open",
+    "action": "auseklis-focus-or-launch '^com.anthropic.claude$' claude-desktop",
+    "when": "command -v claude-desktop >/dev/null"
+  },
+  {
+    "id": "apps.cursor",
+    "glyph": "󰨞",
+    "label": "Cursor",
+    "hint": "focus or open",
+    "action": "auseklis-focus-or-launch '^cursor$' cursor"
+  },
+  {
+    "id": "apps.obsidian",
+    "glyph": "󰠮",
+    "label": "Obsidian",
+    "hint": "focus or open",
+    "action": "auseklis-focus-or-launch '^(obsidian|md.obsidian)$' obsidian"
+  },
+  {
+    "id": "apps.granola",
+    "glyph": "󰍬",
+    "label": "Granola",
+    "hint": "focus or open",
+    "action": "auseklis-focus-or-launch '^granola$' granola"
+  },
+  {
+    "id": "apps.t3",
+    "label": "T3 Code",
+    "hint": "desktop",
+    "action": "gtk-launch t3code",
+    "when": "command -v t3code >/dev/null"
+  },
+  {
+    "id": "agents",
+    "glyph": "󰚩",
+    "label": "Agents",
+    "hint": "Super+Shift+A",
+    "action": "auseklis-agents menu"
+  },
+  {
+    "id": "projects",
+    "glyph": "󰉋",
+    "label": "Projects",
+    "hint": "Super+O",
+    "action": "auseklis-project"
+  },
+  {
+    "id": "herdr",
+    "glyph": "󰆍",
+    "label": "Herdr",
+    "hint": "agent workspaces",
+    "action": "auseklis-herdr"
+  },
+  {
+    "id": "capture",
+    "glyph": "󰄀",
+    "label": "Capture",
+    "hint": "Super+Ctrl+C"
+  },
+  {
+    "id": "capture.region",
+    "label": "Screenshot · region",
+    "hint": "Super+Shift+S",
+    "action": "grimblast --freeze save area - | satty -f - --output-filename \"$HOME/Pictures/Screenshots/$(date +%Y%m%d-%H%M%S).png\""
+  },
+  {
+    "id": "capture.window",
+    "label": "Screenshot · window",
+    "hint": "annotate in satty",
+    "action": "grimblast save active - | satty -f - --output-filename \"$HOME/Pictures/Screenshots/$(date +%Y%m%d-%H%M%S).png\""
+  },
+  {
+    "id": "capture.screen",
+    "label": "Screenshot · screen",
+    "hint": "focused monitor",
+    "action": "grimblast save output \"$HOME/Pictures/Screenshots/$(date +%Y%m%d-%H%M%S).png\" && notify-send -a capture 'Screenshot saved'"
+  },
+  {
+    "id": "capture.record",
+    "label": "Record · focused monitor",
+    "hint": "Super+Alt+R",
+    "action": "hypr-record",
+    "when": "! hypr-record --status"
+  },
+  {
+    "id": "capture.region-record",
+    "label": "Record · region",
+    "hint": "select an area",
+    "action": "hypr-record --region",
+    "when": "! hypr-record --status"
+  },
+  {
+    "id": "capture.stop",
+    "label": "Stop recording",
+    "hint": "save to ~/Videos/Recordings",
+    "action": "hypr-record",
+    "when": "hypr-record --status"
+  },
+  {
+    "id": "capture.text",
+    "label": "Text from screen",
+    "hint": "OCR → clipboard",
+    "action": "set -o pipefail; grim -g \"$(slurp)\" - | tesseract stdin stdout | wl-copy && notify-send \"Text copied\"",
+    "when": "command -v tesseract >/dev/null"
+  },
+  {
+    "id": "capture.qr",
+    "label": "QR code from screen",
+    "hint": "decode → clipboard",
+    "action": "set -o pipefail; grim -g \"$(slurp)\" - | zbarimg -q --raw - | wl-copy && notify-send \"QR decoded and copied\"",
+    "when": "command -v zbarimg >/dev/null"
+  },
+  {
+    "id": "capture.color",
+    "label": "Color picker",
+    "hint": "Super+Shift+C",
+    "action": "hyprpicker -a"
+  },
+  {
+    "id": "toggle",
+    "glyph": "󰔡",
+    "label": "Toggle",
+    "hint": "Super+Ctrl+O"
+  },
+  {
+    "id": "toggle.night",
+    "label": "Night light",
+    "hint": "Super+Ctrl+N",
+    "action": "auseklis-mode toggle night",
+    "checked": "auseklis-mode is night"
+  },
+  {
+    "id": "toggle.caffeine",
+    "label": "Caffeine",
+    "hint": "screen stays on",
+    "action": "auseklis-mode toggle caffeine",
+    "checked": "auseklis-mode is caffeine"
+  },
+  {
+    "id": "toggle.dnd",
+    "label": "Do not disturb",
+    "hint": "notifications",
+    "action": "auseklis-mode toggle dnd",
+    "checked": "auseklis-mode is dnd"
+  },
+  {
+    "id": "toggle.dictation",
+    "label": "Dictation",
+    "hint": "Super+Alt+L",
+    "action": "auseklis-mode toggle dictation",
+    "checked": "auseklis-mode is dictation"
+  },
+  {
+    "id": "toggle.bar",
+    "label": "Bar",
+    "hint": "Super+B",
+    "action": "auseklis-session-waybar toggle"
+  },
+  {
+    "id": "share",
+    "glyph": "󰒖",
+    "label": "Share",
+    "hint": "clipboard, Taildrop, LocalSend"
+  },
+  {
+    "id": "share.clipboard",
+    "label": "Clipboard history",
+    "hint": "Super+V",
+    "action": "cliphist list | fuzzel --dmenu --config \"$HOME/.config/auseklis/fuzzel/hypr.ini\" --prompt='clipboard › ' | cliphist decode | wl-copy"
+  },
+  {
+    "id": "share.taildrop",
+    "label": "Taildrop a file",
+    "hint": "to a tailnet machine",
+    "action": "auseklis-tailscale menu"
+  },
+  {
+    "id": "share.localsend",
+    "label": "LocalSend",
+    "hint": "focus or open",
+    "action": "auseklis-focus-or-launch 'localsend' localsend",
+    "when": "command -v localsend >/dev/null"
+  },
+  {
+    "id": "style",
+    "glyph": "󰏘",
+    "label": "Style",
+    "hint": "wallpaper, night light"
+  },
+  {
+    "id": "style.wallpaper",
+    "label": "Wallpaper",
+    "hint": "Super+Shift+W",
+    "action": "hypr-wallpaper-pick"
+  },
+  {
+    "id": "style.night",
+    "label": "Night light",
+    "hint": "Super+Ctrl+N",
+    "action": "auseklis-mode toggle night",
+    "checked": "auseklis-mode is night"
+  },
+  {
+    "id": "update",
+    "glyph": "󰚰",
+    "label": "Update",
+    "hint": "Portage packages",
+    "action": "auseklis-updates menu"
+  },
+  {
+    "id": "keys",
+    "glyph": "󰌌",
+    "label": "Keybindings",
+    "hint": "Super+/",
+    "action": "auseklis-keys"
+  },
+  {
+    "id": "system",
+    "glyph": "⏻",
+    "label": "System",
+    "hint": "Super+Escape"
+  },
+  {
+    "id": "system.lock",
+    "label": "Lock",
+    "action": "hyprlock"
+  },
+  {
+    "id": "system.logout",
+    "label": "Log out",
+    "action": "hyprctl dispatch 'hl.dsp.exit()'"
+  },
+  {
+    "id": "system.suspend",
+    "label": "Suspend",
+    "action": "loginctl suspend"
+  },
+  {
+    "id": "system.reboot",
+    "label": "Reboot",
+    "action": "loginctl reboot"
+  },
+  {
+    "id": "system.shutdown",
+    "label": "Shut down",
+    "action": "loginctl poweroff"
+  }
+]

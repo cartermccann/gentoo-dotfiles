@@ -1,0 +1,5 @@
+gui-wm/hyprland X
+gui-libs/xdg-desktop-portal-hyprland elogind
+gui-apps/fuzzel png svg
+x11-libs/libxkbcommon wayland
+media-video/ffmpeg vulkan

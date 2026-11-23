@@ -1,0 +1,4 @@
+app-text/tesseract jpeg png tiff webp
+media-libs/leptonica gif jpeg png tiff webp
+media-gfx/imagemagick X fontconfig jpeg jpegxl lcms pango svg tiff truetype webp xml
+media-gfx/zbar X dbus gtk introspection jpeg xv
