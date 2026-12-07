@@ -130,8 +130,8 @@ app-misc/brightnessctl
 gui-libs/xdg-desktop-portal-wlr
 
 # ── terminals + file manager + editor ──────────────────────────
-x11-terms/ghostty
-x11-terms/alacritty
+gui-terms/ghostty
+gui-terms/alacritty
 xfce-base/thunar
 app-editors/neovim
 

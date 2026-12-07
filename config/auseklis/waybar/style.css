@@ -124,6 +124,15 @@ label {
   font-size: 11px;
   letter-spacing: 0.08em;
 }
+#custom-updates.idle {
+  color: @base04;
+}
+#custom-updates.warning {
+  color: @base0A;
+}
+#custom-updates.critical {
+  color: @base08;
+}
 
 #mpris {
   color: @base06;

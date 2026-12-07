@@ -1,0 +1,26 @@
+cursor-color = f1dedd
+cursor-text = d8c2c0
+
+foreground = f1dedd
+background = 1a1111
+background-opacity = 1
+selection-foreground = 442928
+selection-background = e7bdb9
+
+palette = 0=231919
+palette = 1=ffb4ab
+palette = 2=b7d085
+palette = 3=dec56e
+palette = 4=ffb3ae
+palette = 5=fcb0d5
+palette = 6=84d5c4
+palette = 7=a08c8b
+palette = 8=453a3a
+palette = 9=ffb4ab
+palette = 10=b7d085
+palette = 11=dec56e
+palette = 12=cebdfe
+palette = 13=fcb0d5
+palette = 14=84d5c4
+palette = 15=f1dedd
+

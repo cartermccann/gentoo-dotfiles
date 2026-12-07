@@ -1,13 +1,39 @@
-# Ghostty — default terminal. Colors come from the active theme (atlas-theme).
-config-file = theme.conf
+# Ghostty: ported from nix-config home/ghostty.nix (2026-11-23).
+# Colours stay with atlas-theme (theme.conf, included at the end) so
+# `atlas-theme set` keeps recolouring the terminal live.
 font-family = JetBrainsMono Nerd Font
-font-size = 12
-window-padding-x = 8
-window-padding-y = 8
-background-opacity = 0.55
-cursor-style = block
-shell-integration-features = no-cursor
+font-size = 14
+
+# Theme-relative cursor ink (the nix version pinned base00).
+cursor-text = cell-background
+
+# Glass: ghostty owns background alpha; blur comes from Hyprland.
+background-opacity = 0.25
+background-blur = false
+cursor-style = bar
+cursor-style-blink = true
+
+# Smooth cursor: one of shaders/cursor_{warp,tail,smear}.glsl.
+custom-shader = shaders/cursor_warp.glsl
+custom-shader-animation = always
+
+adjust-cell-height = 2
+font-thicken = true
+bold-is-bright = false
 mouse-hide-while-typing = true
-confirm-close-surface = false
+clipboard-trim-trailing-spaces = true
+window-padding-x = 14
+window-padding-y = 14
+window-padding-balance = true
+window-padding-color = extend
+minimum-contrast = 1.2
+unfocused-split-opacity = 0.85
+gtk-titlebar = false
 window-decoration = false
-cursor-style-blink = true 
+notify-on-command-finish = unfocused
+notify-on-command-finish-after = 10s
+
+# atlas-only (not in nix-config)
+confirm-close-surface = false
+
+config-file = theme.conf

@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+set -u
+: "${AMBXST_SESSION_DIR:?Select Hyprland (Ambxst) in Ly}"
+# This script must run as a setsid session leader so the cleanup in
+# ambxst-hypr-session can kill the whole service group on logout.
+read -r sid birth < <(awk '{print $6, $22}' "/proc/$$/stat")
+[[ "$sid" == "$$" ]] || exit 1
+printf '%s %s\n' "$$" "$birth" > "$AMBXST_SESSION_DIR/services.pid"
+scan="${XDG_STATE_HOME:-$HOME/.local/state}/s6/scan"
+scan_pid=
+stop_scan() {
+    if [[ -n "$scan_pid" ]] && kill -0 "$scan_pid" 2>/dev/null; then
+        s6-svscanctl -t "$scan" 2>/dev/null || :
+    fi
+}
+trap 'stop_scan; exit 0' TERM INT
+run() {
+    if command -v "$1" >/dev/null; then
+        "$@" &
+    else
+        printf 'Missing session command: %s\n' "$1" >&2
+    fi
+}
+dbus-update-activation-environment XDG_DATA_DIRS WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP \
+    XDG_SESSION_TYPE XDG_RUNTIME_DIR HYPRLAND_INSTANCE_SIGNATURE PATH
+[[ -z ${DISPLAY:-} ]] || dbus-update-activation-environment DISPLAY
+# Portals are D-Bus activated on this login's new bus after environment import.
+run gentoo-pipewire-launcher
+run /usr/libexec/polkit-gnome-authentication-agent-1
+# ambxst supervises Quickshell, axctl, and wl-paste internally.
+PATH="$HOME/.local/libexec/ambxst-session/daemon-bin:$PATH" "$HOME/.local/bin/ambxst" &
+if [[ -d "$scan" ]] && command -v s6-svscan >/dev/null; then
+    if ! s6-svscanctl -a "$scan" 2>/dev/null; then
+        s6-svscan "$scan" &
+        scan_pid=$!
+    fi
+fi
+wait

@@ -97,6 +97,16 @@ deploy_system_file "$REPO_DIR/system/conf.d/consolefont" \
 deploy_system_file "$REPO_DIR/system/udev/99-worklouder.rules" \
                    /etc/udev/rules.d/99-worklouder.rules
 
+# Hostname. OpenRC's hostname service reads /etc/conf.d/hostname, but
+# NetworkManager only honours /etc/hostname; with that absent it adopted the
+# DHCP/reverse-DNS name (customer.*.isp.starlink.com) as the system hostname.
+# Found 2026-12-07. Both files are needed: /etc/hostname gives NM a static
+# name, hostname-mode=none stops it ever rewriting the hostname.
+deploy_system_file "$REPO_DIR/system/hostname" \
+                   /etc/hostname
+deploy_system_file "$REPO_DIR/system/NetworkManager/conf.d/10-hostname.conf" \
+                   /etc/NetworkManager/conf.d/10-hostname.conf
+
 # ── Package sets ───────────────────────────────────────────────
 # These four files are the source of truth for every portage package this repo
 # installs; the phases below read them rather than carrying bash arrays. They

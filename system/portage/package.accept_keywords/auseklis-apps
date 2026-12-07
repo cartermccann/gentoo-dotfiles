@@ -1,5 +1,5 @@
 =net-wireless/bluetui-0.8.2 ~amd64
-=net-misc/localsend-bin-1.18.2 ~amd64
-=app-misc/claude-desktop-4.29.0 ~amd64
+net-misc/localsend-bin ~amd64
+app-misc/claude-desktop ~amd64
 =x11-themes/adw-gtk3-6.5 ~amd64
 =x11-themes/kvantum-1.1.8-r1 ~amd64

@@ -92,6 +92,8 @@ system/wayland-sessions/auseklis.desktop /usr/share/wayland-sessions/auseklis.de
 system/portage/repos.conf/auseklis-local.conf /etc/portage/repos.conf/auseklis-local.conf
 system/portage/package.env/atlas /etc/portage/package.env/atlas
 system/udev/99-worklouder.rules /etc/udev/rules.d/99-worklouder.rules
+system/hostname /etc/hostname
+system/NetworkManager/conf.d/10-hostname.conf /etc/NetworkManager/conf.d/10-hostname.conf
 MAP
     # The Hyprland/Auseklis desktop keeps its portage tweaks in their own files
     # (auseklis-*, pond-*, perkons-*, ...) beside the atlas ones. Every file the

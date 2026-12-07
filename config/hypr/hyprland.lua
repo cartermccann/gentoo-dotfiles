@@ -6,8 +6,8 @@ local mod = "SUPER"
 hl.config({ debug = { disable_scale_checks = true } })
 
 -- Preserve the dock layout and the built-in panel's logical scale.
-hl.monitor({ output = "DP-5", mode = "1920x1080@60", position = "0x0", scale = 1 })
-hl.monitor({ output = "DP-4", mode = "2560x1440@60", position = "1920x0", scale = 1 })
+hl.monitor({ output = "desc:Dell Inc. DELL U2414H R9F1P47R1FNL", mode = "1920x1080@60", position = "0x0", scale = 1 })
+hl.monitor({ output = "desc:HP Inc. HP 27mq CNC3091QWK", mode = "2560x1440@60", position = "1920x0", scale = 1 })
 hl.monitor({ output = "eDP-1", mode = "2400x1600@60", position = "4480x0", scale = 1.5 })
 hl.monitor({ output = "", mode = "preferred", position = "auto", scale = "auto" })
 

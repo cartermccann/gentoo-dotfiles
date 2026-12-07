@@ -133,7 +133,7 @@ EOF
   #
   # Written tmp+rename: nvim watches this directory and re-sources on change,
   # so a partially-written file would flash a broken palette into a live editor.
-  if [ -f "$C/nvim/colors/atlas.lua" ]; then
+  if [ -f "$C/nvim/colors/atlas.lua" ] || [ -f "$C/nvim/colors/palette.lua" ]; then
     local slot n ref
     mkdir -p "$C/nvim/lua/atlas"
     {
@@ -181,6 +181,9 @@ surface2   = "#$SURFACE2"
 text       = "#$TEXT"
 subtext    = "#$SUBTEXT"
 err        = "#$T1"
+accent_soft = "#$T12"
+warn       = "#$T3"
+cyan       = "#$T6"
 EOF
     } > "$C/starship.toml.tmp" && mv "$C/starship.toml.tmp" "$C/starship.toml"
   fi

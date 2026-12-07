@@ -1,0 +1,2 @@
+#!/usr/bin/env bash
+exec s6-log -b n5 s200000 T "$HOME/.local/state/s6/log/easyeffects-volume"

@@ -11,7 +11,7 @@ net-libs/nodejs npm
 # The base 23.0 profile sets neither X nor wayland, so every package with
 # this constraint hard-fails. autounmask writes keywords but will NOT flip a
 # REQUIRED_USE flag, so these must be declared up front.
-x11-terms/ghostty wayland
+gui-terms/ghostty wayland
 dev-cpp/gtkmm wayland X
 dev-cpp/cairomm wayland X
 x11-libs/cairo X
@@ -187,3 +187,9 @@ media-sound/easyeffects -doc
 # Found 2026-08-05 by dry-running it immediately after declaring it, which is
 # the only reason it was not discovered mid-cleanup on some future kernel bump.
 app-admin/eclean-kernel zstd
+
+# NVIDIA RTX 3050 Ti (PRIME offload; Hyprland stays on Intel) — added 2026-11-23
+x11-drivers/nvidia-drivers wayland
+
+# required by easyeffects -> qtmultimedia -> assimp -> virtual/minizip (2026-12-06)
+>=sys-libs/minizip-ng-4.2.1 compat

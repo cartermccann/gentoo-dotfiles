@@ -5,9 +5,9 @@
 # has finished, and a fish that errors on startup is a fish you cannot use to
 # fix the packages phase.
 #
-# Deliberately NOT ported from kronos: the nix aliases (nrs/update), the
-# ollama chat aliases and heavy/heavy-stop (no local model server here), and
-# the fastfetch greeting (needs scripts/ff-cascade.sh + a fastfetch config).
+# Re-synced 2026-11-23 with nix-config home/shell.nix: host-wordmark greeting
+# (atlas-banner, outside tmux only), worktrunk shell integration, `ai` alias.
+# Still NOT ported: nrs/update (nix), heavy/heavy-stop (systemd + podman).
 
 # ── PATH ───────────────────────────────────────────────────────
 fish_add_path -g ~/.npm-global/bin
@@ -46,6 +46,16 @@ if status is-interactive
         fzf_key_bindings
     end
 
+    # Greeting: the host wordmark, once per terminal, never inside tmux panes.
+    function fish_greeting
+        if not set -q TMUX; and command -q atlas-banner
+            atlas-banner
+        end
+    end
+
+    # worktrunk (`wt`): git worktree manager; shell init lets `wt switch` cd.
+    command -q wt; and wt config shell init fish | source
+
     # Autosuggestion colour — visible but subtle on the near-black glass
     set -U fish_color_autosuggestion 90909a
 
@@ -81,6 +91,8 @@ if status is-interactive
     # ── Misc ─────────────────────────────────────────────────
     alias reload 'source ~/.config/fish/config.fish'
     alias cursor cursor-agent
+    # Local chat model (same tag as nix-config lib/llm-models.nix `daily`).
+    command -q ollama; and alias ai 'ollama run gemma4:12b-it-qat'
 end
 
 # Generated for envman. Do not edit.
@@ -89,3 +101,7 @@ test -s ~/.config/envman/load.fish; and source ~/.config/envman/load.fish
 # >>> grok installer >>>
 fish_add_path $HOME/.grok/bin
 # <<< grok installer <<<
+
+
+# Added by Antigravity CLI installer
+set -gx PATH "/home/cjm/.local/bin" $PATH

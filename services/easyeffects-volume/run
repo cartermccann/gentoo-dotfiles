@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# easyeffects-volume — make the volume keys actually change loudness.
+#
+# The default sink is easyeffects_sink, a null-audio-sink. EasyEffects reads
+# the audio from that sink's MONITOR ports, and PipeWire creates it with
+# monitor.channel-volumes=false, so the monitor carries the signal at full
+# level no matter what the sink volume says. swayosd/wpctl moved the number
+# (and the OSD showed it) but nothing got quieter. Diagnosed 2026-11-30.
+#
+# The property lives on the node EasyEffects creates at startup, so it resets
+# every time EasyEffects (re)starts. Poll and re-apply; it is a no-op when set.
+exec 2>&1
+
+while :; do
+    id=$(pw-dump 2>/dev/null | jq -r '
+        .[] | select(.type=="PipeWire:Interface:Node"
+                     and .info.props["node.name"]=="easyeffects_sink")
+            | select([.info.params.Props[]?.params // [] | . as $p
+                      | range(0; length; 2) | select($p[.]=="monitor.channel-volumes")
+                      | $p[.+1]] | any | not)
+            | .id' | head -n1)
+    if [ -n "$id" ]; then
+        pw-cli s "$id" Props '{ params = [ "monitor.channel-volumes" true ] }' >/dev/null \
+            && echo "set monitor.channel-volumes=true on easyeffects_sink (node $id)"
+    fi
+    sleep 5
+done

@@ -154,9 +154,10 @@
     },
     "custom/updates": {
       "escape": true,
-      "exec": "auseklis-updates status",
+      "exec": "ausma status",
       "interval": 1800,
-      "on-click": "auseklis-updates menu",
+      "on-click": "ghostty --class=TUI.float -e ausma",
+      "on-click-right": "auseklis-updates menu",
       "return-type": "json",
       "signal": 8
     },
@@ -452,9 +453,10 @@
     },
     "custom/updates": {
       "escape": true,
-      "exec": "auseklis-updates status",
+      "exec": "ausma status",
       "interval": 1800,
-      "on-click": "auseklis-updates menu",
+      "on-click": "ghostty --class=TUI.float -e ausma",
+      "on-click-right": "auseklis-updates menu",
       "return-type": "json",
       "signal": 8
     },

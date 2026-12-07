@@ -1,50 +1,60 @@
 # ── atlas starship prompt: body ────────────────────────────────
-# The [palettes.atlas] table is APPENDED to this file by `atlas-theme`, which
-# generates it from themes/<name>/colors.sh. Do not put literal colours here —
-# use role names (accent, ink, surface, surface2, text, subtext, err) so the
-# prompt retints with every theme.
+# Shape ported 2026-11-23 from nix-config home/shell.nix (the Auseklis prompt):
+# each group is its own detached rounded pill; OS glyph + path share one accent
+# pill; git on the raised step; language versions on the quietest surface;
+# command duration as an amber pill (an explicit background is what keeps it
+# legible over ghostty's 0.68 glass). nix_shell is dropped (no nix here).
 #
-# Rounded caps are Nerd Font powerline glyphs U+E0B6 / U+E0B4. They require
-# media-fonts/nerdfonts[jetbrainsmono] (installed by the packages phase); in a
-# font without them you get tofu boxes, not a crash.
+# The [palettes.atlas] table is APPENDED by `atlas-theme` from
+# themes/<name>/colors.sh. Use role names only:
+#   accent  accent_soft  accent_ink  ink  base  surface  surface2
+#   text  subtext  warn  cyan  err
+# nix → atlas role map: ground→ink, surface(base01)→base, raised(base02)→surface.
 #
-# NOTE: the segment transitions use explicit colours, not `prev_bg` — starship
-# has no such variable, and referencing it silently yields no glyph at all.
+# Rounded caps are Nerd Font PUA U+E0B6 / U+E0B4. Verify any new glyph with
+# `fc-list ':charset=<cp>:family=JetBrainsMono Nerd Font'` before using it.
 
 format = """\
-[](fg:accent)\
+$os\
 $directory\
-$git_branch$git_status\
-$nodejs$rust$golang$python\
+$git_branch\
+$git_status\
+$nodejs\
+$rust\
+$golang\
+$python\
+$cmd_duration\
 $character"""
 
 add_newline = true
 command_timeout = 800
 
+[os]
+disabled = false
+format = "[](fg:accent)[$symbol](bg:accent fg:ink)"
+
+[os.symbols]
+Gentoo = " "
+
 [directory]
 style = "bg:accent fg:ink bold"
-format = "[ $path ]($style)"
+format = "[$path ]($style)[](fg:accent)"
 truncation_length = 3
 truncate_to_repo = true
 truncation_symbol = "…/"
-read_only = " "
+read_only = " "
 home_symbol = "~"
 
-# Transition INTO the git segment: right-facing cap coloured accent-on-surface2.
 [git_branch]
 symbol = " "
-style = "bg:surface2 fg:text"
-format = "[](fg:accent)[](fg:surface2)[ $symbol$branch ]($style)"
+style = "bg:surface fg:text"
+format = " [](fg:surface)[$symbol$branch ]($style)"
 
 [git_status]
-style = "bg:surface2 fg:accent_ink"
-format = "[$all_status$ahead_behind]($style)[](fg:surface2)"
-# Glyphs here MUST come from the Nerd Font PUA, not the Unicode
-# Arrows/Dingbats blocks. Nerd Font patching ADDS the PUA ranges; it does
-# not backfill blocks upstream JetBrains Mono never shipped. U+21E1/21E3/
-# 21D5/271A/2718 are matched by ZERO installed fonts (`fc-list
-# ':charset=21E1'` returns nothing), so they render as tofu instead of
-# falling back. Verify any new glyph with fc-list before using it.
+style = "bg:surface fg:accent_soft"
+format = "[$all_status$ahead_behind]($style)[](fg:surface)"
+# Glyphs MUST come from the Nerd Font PUA: U+21E1/21E3/21D5/271A/2718 match
+# zero installed fonts and render as tofu.
 conflicted = "= "
 ahead = "${count} "
 behind = "${count} "
@@ -56,34 +66,35 @@ staged = "● "
 renamed = "» "
 deleted = " "
 
-# Language versions: each is its own rounded pill on the surface colour.
 [nodejs]
 symbol = " "
-style = "bg:surface fg:subtext"
-format = "[](fg:surface)[ $symbol$version ]($style)[](fg:surface)"
+style = "bg:base fg:subtext"
+format = " [](fg:base)[$symbol$version ]($style)[](fg:base)"
 
 [rust]
 symbol = " "
-style = "bg:surface fg:subtext"
-format = "[](fg:surface)[ $symbol$version ]($style)[](fg:surface)"
+style = "bg:base fg:subtext"
+format = " [](fg:base)[$symbol$version ]($style)[](fg:base)"
 
 [golang]
 symbol = " "
-style = "bg:surface fg:subtext"
-format = "[](fg:surface)[ $symbol$version ]($style)[](fg:surface)"
+style = "bg:base fg:subtext"
+format = " [](fg:base)[$symbol$version ]($style)[](fg:base)"
 
 [python]
-symbol = " "
-style = "bg:surface fg:subtext"
-format = "[](fg:surface)[ $symbol$version ]($style)[](fg:surface)"
-
-# Prompt char on the SAME line as the segments — no $line_break anywhere.
-[character]
-success_symbol = "[ ❯](bold fg:accent)"
-error_symbol = "[ ❯](bold fg:err)"
-vimcmd_symbol = "[ ❮](bold fg:accent)"
+symbol = " "
+style = "bg:base fg:subtext"
+format = " [](fg:base)[$symbol$version ]($style)[](fg:base)"
 
 [cmd_duration]
 min_time = 2000
-style = "fg:subtext"
-format = "[ $duration]($style)"
+style = "bg:base fg:warn"
+format = " [](fg:base)[ $duration ]($style)[](fg:base)"
+
+[character]
+success_symbol = "  [❯](bold fg:accent)"
+error_symbol = "  [❯](bold fg:err)"
+vimcmd_symbol = "  [❮](bold fg:cyan)"
+
+[aws]
+disabled = true
