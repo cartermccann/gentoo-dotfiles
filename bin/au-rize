@@ -1,0 +1,274 @@
+#!/usr/bin/env python3
+"""Compact solid X11 Rize & Multi-Machine T3 Activity dropdown."""
+
+import json
+import os
+import signal
+import subprocess
+import sys
+import threading
+from pathlib import Path
+
+RUN = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp"))
+PIDFILE = RUN / "au-popup-rize.pid"
+STYLE_FILE = Path.home() / ".config/x11/popup.css"
+KEY_FILE = Path.home() / ".config/credentials/rize-api-key"
+
+
+def close_other_popups():
+    for f in RUN.glob("au-popup-*.pid"):
+        if f == PIDFILE:
+            continue
+        try:
+            os.kill(int(f.read_text().strip()), signal.SIGTERM)
+        except Exception:
+            pass
+        f.unlink(missing_ok=True)
+    subprocess.run(
+        ["pkill", "-u", str(os.getuid()), "-f", r"^python3 .*/calendar\.py$"],
+        stderr=subprocess.DEVNULL,
+    )
+
+
+if PIDFILE.exists():
+    try:
+        old = int(PIDFILE.read_text().strip())
+        if old != os.getpid():
+            os.kill(old, signal.SIGTERM)
+            PIDFILE.unlink(missing_ok=True)
+            sys.exit(0)
+    except (ValueError, ProcessLookupError, PermissionError):
+        PIDFILE.unlink(missing_ok=True)
+
+close_other_popups()
+PIDFILE.write_text(str(os.getpid()))
+
+import gi  # noqa: E402
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Gdk", "4.0")
+from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
+
+
+def fmt_dur(sec: int) -> str:
+    h, rem = divmod(int(sec), 3600)
+    m = rem // 60
+    return f"{h}h {m:02d}m" if h else f"{m}m"
+
+
+def signal_bar():
+    subprocess.Popen(["pkill", "-RTMIN+17", "au-bar"], stderr=subprocess.DEVNULL)
+
+
+def rize_running() -> bool:
+    return subprocess.run(
+        ["pgrep", "-xu", os.environ.get("USER", ""), "rize"], stdout=subprocess.DEVNULL
+    ).returncode == 0
+
+
+class RizePopup(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id="org.auseklis.RizePopup", flags=Gio.ApplicationFlags.NON_UNIQUE)
+        self._busy = False
+
+    def do_activate(self):
+        if STYLE_FILE.exists():
+            prov = Gtk.CssProvider()
+            prov.load_from_path(str(STYLE_FILE))
+            Gtk.StyleContext.add_provider_for_display(
+                Gdk.Display.get_default(), prov, Gtk.STYLE_PROVIDER_PRIORITY_USER + 200
+            )
+
+        win = Gtk.ApplicationWindow(application=self, title="au-rize")
+        win.add_css_class("au-popup")
+        win.set_decorated(False)
+        win.set_resizable(False)
+        win.set_default_size(350, 360)
+
+        keys = Gtk.EventControllerKey()
+        keys.connect("key-pressed", lambda _c, kv, _kc, _st: self.quit() if kv == Gdk.KEY_Escape else False)
+        win.add_controller(keys)
+
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, css_classes=["root-box"])
+
+        # Header
+        hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        title_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1, hexpand=True)
+        title_box.append(Gtk.Label(label="󱎫  Rize · T3 Activity", xalign=0, css_classes=["header"]))
+        self.sub_lbl = Gtk.Label(label="Checking...", xalign=0, css_classes=["sub"])
+        title_box.append(self.sub_lbl)
+        hdr.append(title_box)
+
+        self.app_btn = Gtk.Button(label="App", css_classes=["pill"])
+        self.app_btn.connect("clicked", self._open_app)
+        hdr.append(self.app_btn)
+
+        close_btn = Gtk.Button(label="✕", css_classes=["close-btn"])
+        close_btn.connect("clicked", lambda *_: self.quit())
+        hdr.append(close_btn)
+        root.append(hdr)
+
+        # Rize session / focus controls card
+        scard = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, css_classes=["card"])
+        self.rize_lbl = Gtk.Label(label="Loading Rize status...", xalign=0, css_classes=["status-ok"])
+        scard.append(self.rize_lbl)
+
+        self.focus_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self.foc_btn = Gtk.Button(label="󰔟 Focus 45m", hexpand=True, css_classes=["pill"])
+        self.foc_btn.connect("clicked", lambda *_: self._focus_cmd("start"))
+        self.stop_btn = Gtk.Button(label="Stop Timer", css_classes=["danger"])
+        self.stop_btn.connect("clicked", lambda *_: self._focus_cmd("stop"))
+        self.focus_row.append(self.foc_btn)
+        self.focus_row.append(self.stop_btn)
+        scard.append(self.focus_row)
+        root.append(scard)
+
+        # T3 Activity across machines (last 16h)
+        root.append(Gtk.Label(label="T3 PROJECTS (LAST 16H · ALL MACHINES)", xalign=0, css_classes=["section-label"]))
+        scroll = Gtk.ScrolledWindow(vexpand=True, hexpand=True, css_classes=["card"])
+        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self.list_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        self.list_box.append(Gtk.Label(label="Querying usins, perkons, rukis...", margin_top=12, css_classes=["sub"]))
+        scroll.set_child(self.list_box)
+        root.append(scroll)
+
+        # Footer
+        foot = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self.status_lbl = Gtk.Label(label="", xalign=0, hexpand=True, css_classes=["sub"])
+        foot.append(self.status_lbl)
+
+        self.sync_btn = Gtk.Button(label="󰑓 Sync → Rize", css_classes=["pill"])
+        self.sync_btn.connect("clicked", self._sync_now)
+        foot.append(self.sync_btn)
+
+        dash_btn = Gtk.Button(label="Web", css_classes=["pill"])
+        dash_btn.connect("clicked", self._open_web)
+        foot.append(dash_btn)
+        root.append(foot)
+
+        win.set_child(root)
+        win.present()
+        self.load_async()
+
+    def _set_status(self, msg, err=False):
+        self.status_lbl.set_label(msg)
+        self.status_lbl.remove_css_class("status-ok")
+        self.status_lbl.remove_css_class("status-err")
+        self.status_lbl.add_css_class("status-err" if err else "status-ok")
+
+    def load_async(self):
+        def work():
+            st = {}
+            try:
+                out = subprocess.check_output(["t3-rize-sync", "status"], text=True, stderr=subprocess.DEVNULL, timeout=10)
+                st = json.loads(out)
+            except Exception:
+                st = {"running": rize_running(), "api_configured": KEY_FILE.exists()}
+
+            rep = {}
+            try:
+                out = subprocess.check_output(
+                    ["t3-rize-sync", "report", "--hours", "16", "--json"],
+                    text=True,
+                    stderr=subprocess.DEVNULL,
+                    timeout=14,
+                )
+                rep = json.loads(out)
+            except Exception:
+                rep = {"projects": [], "total_seconds": 0}
+
+            signal_bar()
+            GLib.idle_add(self._render, st, rep)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _render(self, st: dict, rep: dict):
+        running = st.get("running", False)
+        has_api = st.get("api_configured", False)
+        self.sub_lbl.set_label(
+            f"Tracker: {'Running' if running else 'Stopped'} · API: {'Connected' if has_api else 'No key yet'}"
+        )
+
+        if has_api:
+            tr = st.get("tracked_seconds")
+            fc = st.get("focus_seconds")
+            stype = st.get("session_type")
+            parts = []
+            if stype:
+                parts.append(f"Active: {stype.title()}")
+            if isinstance(tr, (int, float)):
+                parts.append(f"Tracked: {fmt_dur(int(tr))}")
+            if isinstance(fc, (int, float)):
+                parts.append(f"Focus: {fmt_dur(int(fc))}")
+            self.rize_lbl.set_label(" · ".join(parts) if parts else "API connected")
+            self.focus_row.set_visible(True)
+            self.sync_btn.set_sensitive(True)
+        else:
+            self.rize_lbl.set_label("Run `t3-rize-sync set-key` to enable API sync & focus timer")
+            self.focus_row.set_visible(False)
+            self.sync_btn.set_sensitive(False)
+
+        while (c := self.list_box.get_first_child()) is not None:
+            self.list_box.remove(c)
+
+        projs = rep.get("projects", [])
+        if not projs:
+            self.list_box.append(Gtk.Label(label="No T3 runs in last 16h", margin_top=12, css_classes=["sub"]))
+        else:
+            for p in projs[:10]:
+                row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+                name = p["project"]
+                short = name if len(name) <= 20 else name[:19] + "…"
+                mach = ",".join(p.get("machines", []))
+                row.append(Gtk.Label(label=f"● {short}", xalign=0, hexpand=True))
+                row.append(Gtk.Label(label=f"{fmt_dur(p['seconds'])}  ({mach})", xalign=1, css_classes=["sub"]))
+                self.list_box.append(row)
+        self._set_status(f"{len(projs)} active projects")
+
+    def _focus_cmd(self, action: str):
+        self._set_status(f"Focus {action}...")
+
+        def work():
+            p = subprocess.run(["t3-rize-sync", "focus", action], capture_output=True, text=True)
+            msg = (p.stdout or p.stderr or action).strip().splitlines()[-1]
+            GLib.idle_add(self._set_status, msg, p.returncode != 0)
+            self.load_async()
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _sync_now(self, *_):
+        self.sync_btn.set_sensitive(False)
+        self._set_status("Syncing T3 → Rize...")
+
+        def work():
+            p = subprocess.run(["t3-rize-sync", "sync", "--hours", "24"], capture_output=True, text=True)
+            msg = (p.stdout or p.stderr or "Done").strip().splitlines()[-1]
+            GLib.idle_add(self._after_sync, p.returncode == 0, msg)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _after_sync(self, ok: bool, msg: str):
+        self.sync_btn.set_sensitive(True)
+        self._set_status(msg[:42], err=not ok)
+        self.load_async()
+
+    def _open_app(self, *_):
+        subprocess.Popen(["rize"], start_new_session=True, stderr=subprocess.DEVNULL)
+        self.quit()
+
+    def _open_web(self, *_):
+        subprocess.Popen(["xdg-open", "https://app.rize.io/org/comcreate/dashboard"], start_new_session=True, stderr=subprocess.DEVNULL)
+        self.quit()
+
+
+def main():
+    app = RizePopup()
+    signal.signal(signal.SIGTERM, lambda *_: GLib.idle_add(app.quit))
+    try:
+        app.run(None)
+    finally:
+        PIDFILE.unlink(missing_ok=True)
+
+
+if __name__ == "__main__":
+    main()

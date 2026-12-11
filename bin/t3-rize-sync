@@ -1,0 +1,634 @@
+#!/usr/bin/env python3
+"""t3-rize-sync — Aggregate T3 Code work across machines and sync with Rize.
+
+Reads T3 Code's read-only statev2.sqlite locally and over SSH from configured
+machines (e.g. usins, perkons, mini/rukis), coalesces rapid agent turns into
+clean per-project work sessions, and syncs projects/time entries/status with
+Rize's GraphQL API (https://api.rize.io/api/v1/graphql).
+
+Commands:
+  t3-rize-sync report [--hours 24] [--json]
+  t3-rize-sync setup-projects [--dry-run]
+  t3-rize-sync sync [--hours 24] [--dry-run] [--include-scratch]
+  t3-rize-sync status [--refresh]
+  t3-rize-sync focus [start|stop] [--minutes 45]
+  t3-rize-sync set-key [KEY]
+"""
+
+import argparse
+import datetime as dt
+import hashlib
+import json
+import os
+import sqlite3
+import subprocess
+import sys
+import urllib.error
+import urllib.request
+from collections import defaultdict
+from pathlib import Path
+
+HOME = Path.home()
+CFG_DIR = HOME / ".config/rize-t3"
+CFG_FILE = CFG_DIR / "config.json"
+STATE_DIR = HOME / ".local/state/rize-t3"
+SYNCED_FILE = STATE_DIR / "synced.json"
+KEY_FILE = HOME / ".config/credentials/rize-api-key"
+RUN_DIR = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp"))
+STATUS_CACHE = RUN_DIR / "rize-status.json"
+GRAPHQL_URL = "https://api.rize.io/api/v1/graphql"
+
+DEFAULT_CONFIG = {
+    "machines": [
+        {"name": "usins", "ssh": None},
+        {"name": "perkons", "ssh": "perkons"},
+        {"name": "rukis", "ssh": "mini"},
+    ],
+    "coalesce_gap_minutes": 10,
+    "min_session_seconds": 60,
+    "exclude_projects": ["No project", "~", "projects", "work"],
+    "project_map": {},
+    "default_billable": False,
+}
+
+REMOTE_QUERY_PY = r"""
+import json, os, sqlite3, sys
+hours = int(sys.argv[1]) if len(sys.argv) > 1 else 24
+p = os.path.expanduser("~/.t3/userdata/statev2.sqlite")
+if not os.path.exists(p):
+    print(json.dumps({"projects": [], "runs": []}))
+    raise SystemExit(0)
+con = sqlite3.connect(f"file:{p}?mode=ro", uri=True)
+projects = [
+    {"title": r[0], "root": r[1]}
+    for r in con.execute(
+        "SELECT title, workspace_root FROM projection_projects WHERE deleted_at IS NULL ORDER BY title"
+    )
+]
+runs = [
+    {
+        "run_id": r[0],
+        "project": r[1] or "No project",
+        "thread_title": r[2] or "",
+        "start": r[3],
+        "end": r[4] or r[3],
+        "status": r[5],
+    }
+    for r in con.execute(
+        '''
+        SELECT r.run_id, COALESCE(p.title, 'No project'), COALESCE(t.title, ''),
+               r.requested_at, COALESCE(r.completed_at, r.requested_at), r.status
+        FROM orchestration_v2_projection_runs r
+        JOIN orchestration_v2_projection_threads t ON t.thread_id = r.thread_id
+        LEFT JOIN projection_projects p ON p.project_id = t.project_id
+        WHERE r.requested_at >= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ? || ' hours')
+        ORDER BY r.requested_at ASC
+        ''',
+        (f"-{hours}",),
+    )
+]
+print(json.dumps({"projects": projects, "runs": runs}))
+"""
+
+
+def load_config() -> dict:
+    CFG_DIR.mkdir(parents=True, exist_ok=True)
+    if not CFG_FILE.exists():
+        CFG_FILE.write_text(json.dumps(DEFAULT_CONFIG, indent=2) + "\n")
+        return json.loads(json.dumps(DEFAULT_CONFIG))
+    try:
+        cfg = json.loads(CFG_FILE.read_text())
+        merged = dict(DEFAULT_CONFIG)
+        merged.update(cfg)
+        return merged
+    except Exception:
+        return json.loads(json.dumps(DEFAULT_CONFIG))
+
+
+def load_api_key() -> str | None:
+    env_k = os.environ.get("RIZE_API_KEY", "").strip()
+    if env_k:
+        return env_k
+    if KEY_FILE.exists():
+        k = KEY_FILE.read_text().strip()
+        if k:
+            return k
+    return None
+
+
+def gql(query: str, variables: dict | None = None, api_key: str | None = None) -> dict:
+    key = api_key or load_api_key()
+    if not key:
+        raise RuntimeError(f"Rize API key not found. Run: t3-rize-sync set-key  (or save to {KEY_FILE})")
+    payload = json.dumps({"query": query, "variables": variables or {}}).encode("utf-8")
+    req = urllib.request.Request(
+        GRAPHQL_URL,
+        data=payload,
+        headers={
+            "Authorization": f"Bearer {key}",
+            "Content-Type": "application/json",
+            "User-Agent": "t3-rize-sync/1.0",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        body = e.read().decode("utf-8", errors="replace")[:300]
+        raise RuntimeError(f"Rize API HTTP {e.code}: {body}") from e
+    if data.get("errors"):
+        msgs = "; ".join(err.get("message", str(err)) for err in data["errors"])
+        raise RuntimeError(f"Rize GraphQL error: {msgs}")
+    return data.get("data", {})
+
+
+def parse_iso(ts: str) -> dt.datetime:
+    s = ts.strip()
+    if s.endswith("Z"):
+        s = s[:-1] + "+00:00"
+    d = dt.datetime.fromisoformat(s)
+    if d.tzinfo is None:
+        d = d.replace(tzinfo=dt.timezone.utc)
+    return d.astimezone(dt.timezone.utc)
+
+
+def fetch_machine_data(machine: dict, hours: int) -> dict:
+    ssh_host = machine.get("ssh")
+    if not ssh_host:
+        p = Path.home() / ".t3/userdata/statev2.sqlite"
+        if not p.exists():
+            return {"projects": [], "runs": []}
+        con = sqlite3.connect(f"file:{p}?mode=ro", uri=True)
+        projects = [
+            {"title": r[0], "root": r[1]}
+            for r in con.execute(
+                "SELECT title, workspace_root FROM projection_projects WHERE deleted_at IS NULL ORDER BY title"
+            )
+        ]
+        runs = [
+            {
+                "run_id": r[0],
+                "project": r[1] or "No project",
+                "thread_title": r[2] or "",
+                "start": r[3],
+                "end": r[4] or r[3],
+                "status": r[5],
+            }
+            for r in con.execute(
+                """
+                SELECT r.run_id, COALESCE(p.title, 'No project'), COALESCE(t.title, ''),
+                       r.requested_at, COALESCE(r.completed_at, r.requested_at), r.status
+                FROM orchestration_v2_projection_runs r
+                JOIN orchestration_v2_projection_threads t ON t.thread_id = r.thread_id
+                LEFT JOIN projection_projects p ON p.project_id = t.project_id
+                WHERE r.requested_at >= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ? || ' hours')
+                ORDER BY r.requested_at ASC
+                """,
+                (f"-{hours}",),
+            )
+        ]
+        con.close()
+        return {"projects": projects, "runs": runs}
+
+    try:
+        proc = subprocess.run(
+            ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=4", ssh_host, "python3", "-", str(hours)],
+            input=REMOTE_QUERY_PY,
+            capture_output=True,
+            text=True,
+            timeout=12,
+        )
+        if proc.returncode != 0 or not proc.stdout.strip():
+            return {"projects": [], "runs": [], "error": proc.stderr.strip() or f"ssh exit {proc.returncode}"}
+        return json.loads(proc.stdout)
+    except Exception as e:
+        return {"projects": [], "runs": [], "error": str(e)}
+
+
+def coalesce_sessions(all_runs: list[dict], gap_minutes: int, min_seconds: int) -> list[dict]:
+    """Merge overlapping/adjacent T3 runs per project into clean time blocks."""
+    by_proj = defaultdict(list)
+    for r in all_runs:
+        try:
+            st = parse_iso(r["start"])
+            en = parse_iso(r["end"])
+        except Exception:
+            continue
+        if en < st:
+            en = st
+        # Give instantaneous runs a 45s floor representing interactive prompt/review time
+        if (en - st).total_seconds() < 45:
+            en = st + dt.timedelta(seconds=45)
+        by_proj[r["project"]].append((st, en, r["machine"], r.get("thread_title", "")))
+
+    gap = dt.timedelta(minutes=gap_minutes)
+    sessions = []
+    for proj, items in by_proj.items():
+        items.sort(key=lambda x: x[0])
+        cur_s, cur_e, machines, titles, count = None, None, set(), [], 0
+        for st, en, mach, title in items:
+            if cur_s is None:
+                cur_s, cur_e = st, en
+                machines = {mach}
+                titles = [title] if title else []
+                count = 1
+            elif st <= cur_e + gap:
+                if en > cur_e:
+                    cur_e = en
+                machines.add(mach)
+                if title and title not in titles:
+                    titles.append(title)
+                count += 1
+            else:
+                dur = int((cur_e - cur_s).total_seconds())
+                if dur >= min_seconds:
+                    sessions.append(
+                        {
+                            "project": proj,
+                            "start": cur_s.isoformat().replace("+00:00", "Z"),
+                            "end": cur_e.isoformat().replace("+00:00", "Z"),
+                            "seconds": dur,
+                            "runs": count,
+                            "machines": sorted(machines),
+                            "threads": titles[:4],
+                        }
+                    )
+                cur_s, cur_e = st, en
+                machines = {mach}
+                titles = [title] if title else []
+                count = 1
+        if cur_s is not None:
+            dur = int((cur_e - cur_s).total_seconds())
+            if dur >= min_seconds:
+                sessions.append(
+                    {
+                        "project": proj,
+                        "start": cur_s.isoformat().replace("+00:00", "Z"),
+                        "end": cur_e.isoformat().replace("+00:00", "Z"),
+                        "seconds": dur,
+                        "runs": count,
+                        "machines": sorted(machines),
+                        "threads": titles[:4],
+                    }
+                )
+    sessions.sort(key=lambda s: s["start"])
+    return sessions
+
+
+def gather_all(cfg: dict, hours: int):
+    projects = {}
+    all_runs = []
+    errors = {}
+    for m in cfg["machines"]:
+        name = m["name"]
+        res = fetch_machine_data(m, hours)
+        if res.get("error"):
+            errors[name] = res["error"]
+        for p in res.get("projects", []):
+            projects[p["title"]] = {"title": p["title"], "root": p["root"], "machine": name}
+        for r in res.get("runs", []):
+            r["machine"] = name
+            all_runs.append(r)
+    sessions = coalesce_sessions(
+        all_runs,
+        gap_minutes=int(cfg.get("coalesce_gap_minutes", 10)),
+        min_seconds=int(cfg.get("min_session_seconds", 60)),
+    )
+    return projects, sessions, errors
+
+
+def fmt_dur(sec: int) -> str:
+    h, rem = divmod(sec, 3600)
+    m = rem // 60
+    return f"{h}h {m:02d}m" if h else f"{m}m"
+
+
+def cmd_report(args):
+    cfg = load_config()
+    _projects, sessions, errors = gather_all(cfg, args.hours)
+    by_proj = defaultdict(lambda: {"seconds": 0, "runs": 0, "machines": set(), "blocks": 0})
+    total_sec = 0
+    for s in sessions:
+        p = by_proj[s["project"]]
+        p["seconds"] += s["seconds"]
+        p["runs"] += s["runs"]
+        p["blocks"] += 1
+        p["machines"].update(s["machines"])
+        total_sec += s["seconds"]
+
+    rows = sorted(by_proj.items(), key=lambda kv: -kv[1]["seconds"])
+    if args.json:
+        out = {
+            "hours": args.hours,
+            "total_seconds": total_sec,
+            "projects": [
+                {
+                    "project": k,
+                    "seconds": v["seconds"],
+                    "runs": v["runs"],
+                    "blocks": v["blocks"],
+                    "machines": sorted(v["machines"]),
+                }
+                for k, v in rows
+            ],
+            "sessions": sessions,
+            "errors": errors,
+        }
+        print(json.dumps(out, indent=2))
+        return
+
+    print(f"T3 Code Activity (last {args.hours}h) — Total: {fmt_dur(total_sec)}")
+    if not rows:
+        print("  (no runs found)")
+    for proj, info in rows:
+        mach = ",".join(sorted(info["machines"]))
+        print(f"  {proj:<28} {fmt_dur(info['seconds']):>8}  ({info['runs']:>3} runs · {info['blocks']} blocks · {mach})")
+    if errors:
+        print("\nWarnings:")
+        for m, e in errors.items():
+            print(f"  {m}: {e}")
+
+
+def fetch_rize_projects() -> dict[str, str]:
+    data = gql("""
+        query {
+          projects(first: 200) {
+            nodes { id name status }
+          }
+        }
+    """)
+    nodes = data.get("projects", {}).get("nodes", [])
+    return {n["name"].lower(): n["id"] for n in nodes if n.get("name")}
+
+
+def cmd_setup_projects(args):
+    cfg = load_config()
+    projects, sessions, _errors = gather_all(cfg, hours=24 * 14)
+    exclude = set(cfg.get("exclude_projects", []))
+    active_names = sorted({s["project"] for s in sessions if s["project"] not in exclude})
+    if not active_names:
+        active_names = sorted([p for p in projects if p not in exclude])
+
+    existing = fetch_rize_projects()
+    missing = [name for name in active_names if name.lower() not in existing]
+    print(f"Rize existing projects: {len(existing)} | Active T3 projects (14d): {len(active_names)} | Missing: {len(missing)}")
+    for name in missing:
+        if args.dry_run:
+            print(f"  [dry-run] would create Rize project: {name}")
+            continue
+        res = gql(
+            """
+            mutation($input: CreateProjectInput!) {
+              createProject(input: $input) {
+                project { id name }
+                errors { path message }
+              }
+            }
+            """,
+            {"input": {"name": name}},
+        )
+        errs = res.get("createProject", {}).get("errors") or []
+        if errs:
+            print(f"  ! {name}: {errs}")
+        else:
+            p = res.get("createProject", {}).get("project", {})
+            print(f"  + created {p.get('name')} ({p.get('id')})")
+
+
+def load_synced() -> set[str]:
+    if not SYNCED_FILE.exists():
+        return set()
+    try:
+        return set(json.loads(SYNCED_FILE.read_text()))
+    except Exception:
+        return set()
+
+
+def save_synced(keys: set[str]):
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    # Keep newest 5000 fingerprints
+    SYNCED_FILE.write_text(json.dumps(sorted(keys)[-5000:], indent=2) + "\n")
+
+
+def session_fingerprint(s: dict) -> str:
+    raw = f"{s['project']}|{s['start'][:16]}|{s['end'][:16]}"
+    return hashlib.sha256(raw.encode()).hexdigest()[:16]
+
+
+def cmd_sync(args):
+    cfg = load_config()
+    _projects, sessions, errors = gather_all(cfg, args.hours)
+    exclude = set() if args.include_scratch else set(cfg.get("exclude_projects", []))
+    proj_map = cfg.get("project_map", {})
+    now_utc = dt.datetime.now(dt.timezone.utc)
+    # Only sync sessions that ended at least 5 minutes ago so active blocks finish coalescing
+    cutoff = now_utc - dt.timedelta(minutes=5)
+
+    rize_projs = {} if args.dry_run and not load_api_key() else fetch_rize_projects()
+    synced = load_synced()
+    created = 0
+    skipped = 0
+
+    for s in sessions:
+        if s["project"] in exclude:
+            continue
+        if parse_iso(s["end"]) > cutoff:
+            continue
+        fp = session_fingerprint(s)
+        if fp in synced:
+            skipped += 1
+            continue
+
+        target_name = proj_map.get(s["project"], s["project"])
+        pid = rize_projs.get(target_name.lower())
+        desc = f"T3 [{','.join(s['machines'])}]: " + "; ".join(s["threads"][:3])
+        if len(desc) > 220:
+            desc = desc[:219] + "…"
+
+        if args.dry_run:
+            print(f"  [dry-run] {target_name} ({fmt_dur(s['seconds'])}) {s['start']}..{s['end']} | {desc}")
+            created += 1
+            continue
+
+        if not pid:
+            # Auto-create missing Rize project on the fly
+            cres = gql(
+                """
+                mutation($input: CreateProjectInput!) {
+                  createProject(input: $input) { project { id name } }
+                }
+                """,
+                {"input": {"name": target_name}},
+            )
+            pobj = cres.get("createProject", {}).get("project") or {}
+            pid = pobj.get("id")
+            if pid:
+                rize_projs[target_name.lower()] = pid
+
+        if not pid:
+            print(f"  ! could not resolve Rize project for {target_name}")
+            continue
+
+        res = gql(
+            """
+            mutation($input: CreateProjectTimeEntryInput!) {
+              createProjectTimeEntry(input: $input) {
+                projectTimeEntry { id }
+                errors { path message }
+              }
+            }
+            """,
+            {
+                "input": {
+                    "projectId": pid,
+                    "startTime": s["start"],
+                    "endTime": s["end"],
+                    "description": desc,
+                }
+            },
+        )
+        errs = res.get("createProjectTimeEntry", {}).get("errors") or []
+        if errs:
+            print(f"  ! {target_name}: {errs}")
+        else:
+            synced.add(fp)
+            created += 1
+            print(f"  ✓ synced {target_name} ({fmt_dur(s['seconds'])}) [{','.join(s['machines'])}]")
+
+    if not args.dry_run:
+        save_synced(synced)
+    print(f"Done: {created} synced, {skipped} already synced" + (f", {len(errors)} machine warnings" if errors else ""))
+
+
+def cmd_status(args):
+    """Fetch Rize live session + today's tracked hours and cache for au-bar."""
+    rize_running = subprocess.run(["pgrep", "-xu", os.environ.get("USER", ""), "rize"], stdout=subprocess.DEVNULL).returncode == 0
+    out = {
+        "updated_at": dt.datetime.now(dt.timezone.utc).isoformat().replace("+00:00", "Z"),
+        "running": rize_running,
+        "api_configured": bool(load_api_key()),
+        "session_type": None,
+        "session_title": None,
+        "tracked_seconds": None,
+        "focus_seconds": None,
+    }
+    if load_api_key():
+        today = dt.date.today().isoformat()
+        try:
+            data = gql(
+                """
+                query($start: ISO8601Date!, $end: ISO8601Date!) {
+                  currentSession {
+                    id
+                    title
+                    type
+                    startTime
+                    endTime
+                  }
+                  summaries(startDate: $start, endDate: $end, bucketSize: "day") {
+                    trackedTime
+                    focusTime
+                  }
+                }
+                """,
+                {"start": today, "end": today},
+            )
+            cs = data.get("currentSession") or {}
+            out["session_type"] = cs.get("type")
+            out["session_title"] = cs.get("title")
+            sm = data.get("summaries") or {}
+            if isinstance(sm, dict):
+                out["tracked_seconds"] = sm.get("trackedTime")
+                out["focus_seconds"] = sm.get("focusTime")
+        except Exception as e:
+            out["error"] = str(e)
+
+    try:
+        tmp = STATUS_CACHE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(out))
+        tmp.replace(STATUS_CACHE)
+    except Exception:
+        pass
+    print(json.dumps(out, indent=2))
+
+
+def cmd_focus(args):
+    if args.action == "start":
+        now = dt.datetime.now(dt.timezone.utc)
+        end = now + dt.timedelta(minutes=args.minutes)
+        gql(
+            """
+            mutation($input: StartSessionTimerInput!) {
+              startSessionTimer(input: $input) {
+                session { id title type }
+              }
+            }
+            """,
+            {"input": {"type": "focus", "length": args.minutes * 60}},
+        )
+        print(f"Started {args.minutes}m Rize focus session")
+    else:
+        gql("mutation { stopSessionTimer { session { id } } }")
+        print("Stopped Rize session timer")
+    cmd_status(args)
+    subprocess.Popen(["pkill", "-RTMIN+17", "au-bar"], stderr=subprocess.DEVNULL)
+
+
+def cmd_set_key(args):
+    key = (args.key or "").strip()
+    if not key:
+        key = sys.stdin.read().strip()
+    if not key:
+        print("No key provided", file=sys.stderr)
+        sys.exit(1)
+    KEY_FILE.parent.mkdir(parents=True, exist_ok=True)
+    KEY_FILE.write_text(key + "\n")
+    KEY_FILE.chmod(0o600)
+    # Test connection
+    data = gql("query { currentUser { email name } }", api_key=key)
+    user = data.get("currentUser") or {}
+    print(f"Saved Rize API key to {KEY_FILE} (authenticated as {user.get('name') or user.get('email') or 'OK'})")
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="t3-rize-sync")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    p_rep = sub.add_parser("report", help="Show T3 Code activity across all machines")
+    p_rep.add_argument("--hours", type=int, default=24)
+    p_rep.add_argument("--json", action="store_true")
+    p_rep.set_defaults(func=cmd_report)
+
+    p_sp = sub.add_parser("setup-projects", help="Create missing T3 projects in Rize")
+    p_sp.add_argument("--dry-run", action="store_true")
+    p_sp.set_defaults(func=cmd_setup_projects)
+
+    p_sync = sub.add_parser("sync", help="Push coalesced T3 work sessions into Rize")
+    p_sync.add_argument("--hours", type=int, default=24)
+    p_sync.add_argument("--dry-run", action="store_true")
+    p_sync.add_argument("--include-scratch", action="store_true")
+    p_sync.set_defaults(func=cmd_sync)
+
+    p_st = sub.add_parser("status", help="Refresh Rize live status cache for au-bar")
+    p_st.set_defaults(func=cmd_status)
+
+    p_foc = sub.add_parser("focus", help="Start/stop Rize focus timer")
+    p_foc.add_argument("action", choices=["start", "stop"])
+    p_foc.add_argument("--minutes", type=int, default=45)
+    p_foc.set_defaults(func=cmd_focus)
+
+    p_key = sub.add_parser("set-key", help="Store and verify Rize GraphQL API key")
+    p_key.add_argument("key", nargs="?")
+    p_key.set_defaults(func=cmd_set_key)
+
+    args = ap.parse_args()
+    try:
+        args.func(args)
+    except Exception as e:
+        print(f"error: {e}", file=sys.stderr)
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

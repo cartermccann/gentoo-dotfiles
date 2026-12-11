@@ -50,6 +50,9 @@ setsid bash -c '
     run unclutter --timeout 3 --jitter 5 --ignore-scrolling
     run au-bar
     run au-monitors
+    run rize
+    # Sync multi-machine T3 Code activity into Rize every 30m once API key is configured
+    ( while sleep 1800; do [ -r "$HOME/.config/credentials/rize-api-key" ] && t3-rize-sync sync --hours 24 >/dev/null 2>&1; done ) &
     if [ -d "'"$scan"'" ] && command -v s6-svscan >/dev/null; then
         s6-svscanctl -a "'"$scan"'" 2>/dev/null || s6-svscan "'"$scan"'" &
     fi
