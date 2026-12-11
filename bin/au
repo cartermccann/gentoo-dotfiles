@@ -90,11 +90,11 @@ case "$cmd" in
         v=$(wpctl get-volume @DEFAULT_AUDIO_SINK@)
         n=$(awk '{printf "%d",$2*100+0.5}' <<<"$v")
         [[ $v == *MUTED* ]] && osd vol 0 "vol  muted" || osd vol "$n" "vol  $n%"
-        pkill -RTMIN+7 dwmblocks 2>/dev/null ;;
+        pkill -RTMIN+13 au-bar 2>/dev/null || : ;;
       mic)
         wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle
         [[ $(wpctl get-volume @DEFAULT_AUDIO_SOURCE@) == *MUTED* ]] && osd mic 0 "mic  muted" || osd mic 100 "mic  live"
-        pkill -RTMIN+6 dwmblocks 2>/dev/null ;;
+        pkill -RTMIN+12 au-bar 2>/dev/null || : ;;
       brightness)
         case "$dir" in up) brightnessctl -q set 5%+;; down) brightnessctl -q set 5%-;; esac
         n=$(( $(brightnessctl get) * 100 / $(brightnessctl max) ))
@@ -136,8 +136,10 @@ case "$cmd" in
     xwallpaper --zoom "$HOME/.local/share/auseklis-x/wallpaper" ;;
 
   calendar)
-    # placeholder until the X11 backend for calendar.py lands (phase 4)
-    notify "$(date '+%B %Y')" "<tt>$(cal | sed '1d' | sed "s/\b$(date +%-d)\b/<b>&<\/b>/")</tt>" ;;
+    exec auseklis-calendar ;;
+
+  power)
+    exec au-power ;;
 
   session)
     case "${1:-}" in

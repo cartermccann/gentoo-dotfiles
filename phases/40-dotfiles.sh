@@ -40,7 +40,7 @@ run mkdir -p "$HOME/.local/bin"
 for f in "$REPO_DIR"/bin/auseklis-* "$REPO_DIR"/bin/hypr-* \
          "$REPO_DIR"/bin/au "$REPO_DIR"/bin/au-popup \
          "$REPO_DIR"/bin/au-audio "$REPO_DIR"/bin/au-wifi \
-         "$REPO_DIR"/bin/au-bt "$REPO_DIR"/bin/au-night \
+         "$REPO_DIR"/bin/au-bt "$REPO_DIR"/bin/au-night "$REPO_DIR"/bin/au-power \
          "$REPO_DIR"/bin/atlas-t3code-update "$REPO_DIR"/bin/atlas-iccmax; do
     [ -f "$f" ] || continue
     seed_copy "$f" "$HOME/.local/bin/$(basename "$f")"

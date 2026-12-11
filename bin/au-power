@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+"""Compact solid X11 Power Menu dropdown (Lock / Logout / Suspend / Reboot / Shutdown)."""
+
+import os
+import signal
+import subprocess
+import sys
+from pathlib import Path
+
+RUN = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp"))
+PIDFILE = RUN / "au-popup-power.pid"
+STYLE_FILE = Path.home() / ".config/x11/popup.css"
+
+
+def close_other_popups():
+    for f in RUN.glob("au-popup-*.pid"):
+        if f == PIDFILE:
+            continue
+        try:
+            os.kill(int(f.read_text().strip()), signal.SIGTERM)
+        except Exception:
+            pass
+        f.unlink(missing_ok=True)
+    subprocess.run(
+        ["pkill", "-u", str(os.getuid()), "-f", r"^python3 .*/calendar\.py$"],
+        stderr=subprocess.DEVNULL,
+    )
+
+
+if PIDFILE.exists():
+    try:
+        old = int(PIDFILE.read_text().strip())
+        if old != os.getpid():
+            os.kill(old, signal.SIGTERM)
+            PIDFILE.unlink(missing_ok=True)
+            sys.exit(0)
+    except (ValueError, ProcessLookupError, PermissionError):
+        PIDFILE.unlink(missing_ok=True)
+
+close_other_popups()
+PIDFILE.write_text(str(os.getpid()))
+
+import gi  # noqa: E402
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Gdk", "4.0")
+from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
+
+
+def spawn_action(cmd):
+    subprocess.Popen(
+        ["/bin/sh", "-c", cmd],
+        start_new_session=True,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+
+
+ACTIONS = [
+    ("l", "󰌾", "Lock", "row-btn", "au lock"),
+    ("e", "󰍃", "Log out", "row-btn", "au session exit"),
+    ("w", "󰑓", "Reload dwm", "row-btn", "pkill -xu \"$USER\" dwm"),
+    ("s", "󰤄", "Suspend", "row-btn", "loginctl suspend || doas -n loginctl suspend"),
+    ("r", "󰜉", "Reboot", "pill", "loginctl reboot || doas -n reboot"),
+    ("p", "⏻", "Shut down", "danger", "loginctl poweroff || doas -n poweroff"),
+]
+
+
+class PowerPopup(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id="org.auseklis.PowerPopup", flags=Gio.ApplicationFlags.NON_UNIQUE)
+
+    def do_activate(self):
+        if STYLE_FILE.exists():
+            prov = Gtk.CssProvider()
+            prov.load_from_path(str(STYLE_FILE))
+            Gtk.StyleContext.add_provider_for_display(
+                Gdk.Display.get_default(), prov, Gtk.STYLE_PROVIDER_PRIORITY_USER + 200
+            )
+
+        win = Gtk.ApplicationWindow(application=self, title="au-power")
+        win.add_css_class("au-popup")
+        win.set_decorated(False)
+        win.set_resizable(False)
+        win.set_default_size(250, -1)
+
+        keys = Gtk.EventControllerKey()
+        keys.connect("key-pressed", self._on_key)
+        win.add_controller(keys)
+
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, css_classes=["root-box"])
+
+        hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        hdr.append(Gtk.Label(label="⏻  System", xalign=0, hexpand=True, css_classes=["header"]))
+        close_btn = Gtk.Button(label="✕", css_classes=["close-btn"])
+        close_btn.connect("clicked", lambda *_: self.quit())
+        hdr.append(close_btn)
+        root.append(hdr)
+
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, css_classes=["card"])
+        for hotkey, icon, label, style_cls, cmd in ACTIONS:
+            btn = Gtk.Button(css_classes=[style_cls])
+            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            row.append(Gtk.Label(label=f"{icon}  {label}", xalign=0, hexpand=True))
+            row.append(Gtk.Label(label=hotkey, xalign=1, css_classes=["sub"]))
+            btn.set_child(row)
+            btn.connect("clicked", lambda _b, c=cmd: self._run(c))
+            card.append(btn)
+        root.append(card)
+
+        win.set_child(root)
+        win.present()
+
+    def _run(self, cmd):
+        PIDFILE.unlink(missing_ok=True)
+        spawn_action(cmd)
+        self.quit()
+
+    def _on_key(self, _ctl, keyval, _keycode, _state):
+        if keyval == Gdk.KEY_Escape:
+            self.quit()
+            return True
+        ch = Gdk.keyval_name(keyval)
+        if ch:
+            ch = ch.lower()
+            for hotkey, _ic, _lbl, _cls, cmd in ACTIONS:
+                if ch == hotkey:
+                    self._run(cmd)
+                    return True
+        return False
+
+
+def main():
+    app = PowerPopup()
+    signal.signal(signal.SIGTERM, lambda *_: GLib.idle_add(app.quit))
+    try:
+        app.run(None)
+    finally:
+        PIDFILE.unlink(missing_ok=True)
+
+
+if __name__ == "__main__":
+    main()
