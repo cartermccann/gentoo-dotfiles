@@ -13,8 +13,8 @@ dbus-update-activation-environment DISPLAY XAUTHORITY XDG_DATA_DIRS XDG_CURRENT_
 # Allow local-user X11 connections (needed by Flatpak/sandboxed apps)
 command -v xhost >/dev/null && xhost +si:localuser:"$USER" >/dev/null 2>&1
 
-# ── displays: apply layout (autorandr or Dell|HP|panel default) + DPI + wallpaper ──
-[ -x "$x11/monitors" ] && "$x11/monitors" apply || "$x11/dpi" apply
+# ── displays: wake MST outputs & apply EDID-aware layout (Dell|HP|panel) + DPI + wallpaper ──
+[ -x "$x11/monitors" ] && "$x11/monitors" wake || "$x11/dpi" apply
 
 # ── look: ink resources, black root fallback, wallpaper (shared with Hyprland) ──
 [ -f "$x11/theme.Xresources" ] || atlas-theme x11 >/dev/null 2>&1

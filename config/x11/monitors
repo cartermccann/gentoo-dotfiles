@@ -1,79 +1,196 @@
 #!/usr/bin/env bash
-# Auseklis X displays. `monitors apply` once, `monitors watch` loops on
-# hotplug/lid changes via sysfs (never polling xrandr, which triggers a
-# synchronous DDC/EDID probe over MST docks and freezes X every cycle).
+# Auseklis X displays — EDID-aware monitor layout mirroring ~/.config/hypr/hyprland.lua.
+#
+#   monitors apply  — detect connected outputs via EDID, arrange Dell -> HP -> eDP-1
+#                     (plus any unknown externals), disable all disconnected outputs
+#                     so the X11 screen/mouse bounds match only active monitors.
+#   monitors wake   — force-cycle external MST outputs off -> on, then apply
+#                     (wakes MST monitors that kmscon/sleep left dark).
+#   monitors solo   — eDP-1 only at 120Hz (turns all externals off).
+#   monitors watch  — legacy sysfs loop (superseded by Rust au-monitors daemon).
 set -u
+
+# Known monitor EDID header prefixes (bytes 8..16: manufacturer + product + serial),
+# matching Hyprland's desc: rules in ~/.config/hypr/hyprland.lua.
+EDID_DELL="10acb2a0"   # Dell Inc. DELL U2414H (1920x1080@60, left)
+EDID_HP="220e7136"     # HP Inc. HP 27mq       (2560x1440@60, middle/primary)
+
 lid() { cat /proc/acpi/button/lid/*/state 2>/dev/null | awk '{print $2; exit}'; }
+
 drm_state() {
   for s in /sys/class/drm/card*-*/status; do
     [ -r "$s" ] && printf '%s=%s ' "${s#/sys/class/drm/}" "$(cat "$s")"
   done
   lid
 }
+
 apply_wallpaper() {
   local wp="$HOME/.local/share/auseklis-x/wallpaper"
   [ -f "$wp" ] || wp="$HOME/.local/share/auseklis/wallpaper.png"
   [ -f "$wp" ] && command -v xwallpaper >/dev/null && xwallpaper --zoom "$wp"
 }
-apply() {
-  if [ "${FORCE_LAYOUT:-0}" != 1 ] && autorandr --detected 2>/dev/null | grep -q . && autorandr --change >/dev/null 2>&1; then
-    :
-  else
-    local q panel o w x=0 name
-    q=$(xrandr --query)
-    mapfile -t ext < <(printf '%s\n' "$q" | awk '/ connected/ && $1 !~ /^eDP/ {print $1}')
-    panel=$(printf '%s\n' "$q" | awk '/ connected/ && $1 ~ /^eDP/ {print $1; exit}')
 
-    # Order externals left->right by preferred width (e.g. Dell 1920 left, HP 2560 middle)
-    mapfile -t sorted_ext < <(
-      for e in "${ext[@]}"; do
-        w=$(printf '%s\n' "$q" | awk -v o="$e" '$1==o{f=1;next} f&&/\+/{split($1,a,"x");print a[1];exit}')
-        printf '%s %s\n' "${w:-0}" "$e"
-      done | sort -n | awk '{print $2}'
-    )
-
-    local args=()
-    for o in "${sorted_ext[@]}"; do
-      [ -n "$o" ] || continue
-      w=$(printf '%s\n' "$q" | awk -v o="$o" '$1==o{f=1;next} f&&/\+/{split($1,a,"x");print a[1];exit}')
-      args+=(--output "$o" --auto --pos "${x}x0" --rotate normal)
-      x=$((x + w))
-    done
-
-    if [ -n "$panel" ]; then
-      if [ ${#sorted_ext[@]} -gt 0 ] && [ "$(lid)" = closed ]; then
-        args+=(--output "$panel" --off)
-      elif [ ${#sorted_ext[@]} -gt 0 ]; then
-        # Match Hyprland docked config: 60Hz alongside 60Hz externals avoids mixed-refresh vsync stutter
-        args+=(--output "$panel" --mode 2400x1600 --rate 60 --pos "${x}x0" --rotate normal)
-      else
-        args+=(--output "$panel" --auto --pos "${x}x0" --rotate normal)
-      fi
-    fi
-
-    # Widest external (HP middle) is primary when docked; laptop panel when mobile
-    if [ ${#sorted_ext[@]} -gt 0 ]; then
-      args+=(--output "${sorted_ext[-1]}" --primary)
-    elif [ -n "$panel" ]; then
-      args+=(--output "$panel" --primary)
-    fi
-
-    for o in $(printf '%s\n' "$q" | awk '/ disconnected/ {print $1}'); do
-      args+=(--output "$o" --off)
-    done
-
-    xrandr "${args[@]}"
-    name=$([ ${#sorted_ext[@]} -gt 0 ] && echo "docked-$(lid)" || echo mobile)
-    autorandr --save "$name" --force >/dev/null 2>&1 || :
-  fi
-  "$(dirname "$0")/dpi" apply
-  apply_wallpaper
+reapply_night() {
   if [ -n "${AUSEKLIS_SESSION_DIR:-}" ] && [ -f "$AUSEKLIS_SESSION_DIR/night.on" ]; then
+    local _nt=""
     read -r _nt < "$AUSEKLIS_SESSION_DIR/night.on" 2>/dev/null || _nt=""
     [[ "${_nt:-}" =~ ^[0-9]+$ ]] || _nt=3500
     gammastep -m randr -P -O "$_nt" >/dev/null 2>&1 || :
   fi
 }
+
+# Read xrandr --prop once and emit lines: "<output> <connected|disconnected> <edid_id> <pref_w> <pref_h>"
+probe_outputs() {
+  xrandr --prop | awk '
+    function flush() {
+      if (out != "") {
+        if (pw == "" && first_w != "") { pw = first_w; ph = first_h }
+        id = (length(edid) >= 24) ? substr(edid, 17, 8) : "-"
+        print out, state, id, (pw != "" ? pw : 0), (ph != "" ? ph : 0)
+      }
+    }
+    /^[A-Za-z0-9-]+ (connected|disconnected)/ {
+      flush()
+      out = $1; state = $2; edid = ""; in_edid = 0; pw = ""; ph = ""; first_w = ""; first_h = ""
+      next
+    }
+    /^[[:space:]]+EDID:/ { in_edid = 1; next }
+    in_edid && /^[[:space:]]+[0-9a-fA-F]+$/ {
+      gsub(/[[:space:]]+/, "")
+      edid = edid tolower($0)
+      next
+    }
+    in_edid { in_edid = 0 }
+    state == "connected" && pw == "" && /^[[:space:]]+[0-9]+x[0-9]+/ {
+      split($1, d, "x")
+      if ($0 ~ /\+/) { pw = d[1]; ph = d[2] }
+      else if (first_w == "") { first_w = d[1]; first_h = d[2] }
+    }
+    END { flush() }
+  '
+}
+
+apply() {
+  local dell="" hp="" panel=""
+  local -a other_ext=() disconnected=()
+  local -A width_of=()
+
+  while read -r out state edid pw ph; do
+    [ -n "$out" ] || continue
+    if [ "$state" != "connected" ]; then
+      disconnected+=("$out")
+      continue
+    fi
+    width_of["$out"]="$pw"
+    if [[ "$out" == eDP* ]]; then
+      panel="$out"
+    elif [ "$edid" = "$EDID_DELL" ]; then
+      dell="$out"
+    elif [ "$edid" = "$EDID_HP" ]; then
+      hp="$out"
+    else
+      other_ext+=("$out")
+    fi
+  done < <(probe_outputs)
+
+  # Build ordered active external list: Dell (left) -> HP (middle) -> any unknown externals
+  local -a active_ext=()
+  [ -n "$dell" ] && active_ext+=("$dell")
+  [ -n "$hp" ] && active_ext+=("$hp")
+  for o in "${other_ext[@]}"; do
+    [ -n "$o" ] && active_ext+=("$o")
+  done
+
+  local -a args=()
+  local x=0 primary=""
+
+  for o in "${active_ext[@]}"; do
+    local w="${width_of[$o]:-1920}"
+    if [ "$o" = "$dell" ]; then
+      args+=(--output "$o" --mode 1920x1080 --rate 60 --pos "${x}x0" --rotate normal)
+      w=1920
+    elif [ "$o" = "$hp" ]; then
+      args+=(--output "$o" --mode 2560x1440 --rate 59.95 --pos "${x}x0" --rotate normal)
+      w=2560
+      primary="$o"
+    else
+      args+=(--output "$o" --auto --pos "${x}x0" --rotate normal)
+    fi
+    x=$((x + w))
+  done
+
+  if [ -n "$panel" ]; then
+    if [ ${#active_ext[@]} -gt 0 ] && [ "$(lid)" = closed ]; then
+      args+=(--output "$panel" --off)
+    elif [ ${#active_ext[@]} -gt 0 ]; then
+      # Match Hyprland docked config: 60Hz alongside 60Hz externals avoids mixed-refresh stutter
+      args+=(--output "$panel" --mode 2400x1600 --rate 60 --pos "${x}x0" --rotate normal)
+    else
+      # Mobile / standalone: full 120Hz at 0x0
+      args+=(--output "$panel" --mode 2400x1600 --rate 120 --pos 0x0 --rotate normal)
+      primary="$panel"
+    fi
+  fi
+
+  # Primary priority: HP -> last external -> laptop panel
+  if [ -z "$primary" ]; then
+    if [ ${#active_ext[@]} -gt 0 ]; then
+      primary="${active_ext[-1]}"
+    elif [ -n "$panel" ]; then
+      primary="$panel"
+    fi
+  fi
+  [ -n "$primary" ] && args+=(--output "$primary" --primary)
+
+  # Explicitly disable every disconnected output so X11 shrinks the root framebuffer
+  # and the mouse can never wander onto an inactive screen.
+  for o in "${disconnected[@]}"; do
+    args+=(--output "$o" --off)
+  done
+
+  if [ ${#args[@]} -gt 0 ]; then
+    xrandr "${args[@]}" || xrandr --auto
+  fi
+
+  xset dpms force on >/dev/null 2>&1 || :
+  "$(dirname "$0")/dpi" apply
+  apply_wallpaper
+  reapply_night
+}
+
+wake() {
+  # Turn connected external outputs off briefly so DP-MST hubs re-train and wake
+  # monitors that kmscon (--multi-monitor=prefer-edid) left in standby.
+  local -a off_args=()
+  while read -r out state _rest; do
+    if [ "$state" = "connected" ] && [[ "$out" != eDP* ]]; then
+      off_args+=(--output "$out" --off)
+    fi
+  done < <(probe_outputs)
+  if [ ${#off_args[@]} -gt 0 ]; then
+    xrandr "${off_args[@]}" >/dev/null 2>&1 || :
+    sleep 0.4
+  fi
+  apply
+}
+
+solo() {
+  local -a args=()
+  while read -r out state _rest; do
+    [ -n "$out" ] || continue
+    if [[ "$out" == eDP* ]] && [ "$state" = "connected" ]; then
+      args+=(--output "$out" --mode 2400x1600 --rate 120 --pos 0x0 --rotate normal --primary)
+    else
+      args+=(--output "$out" --off)
+    fi
+  done < <(probe_outputs)
+  [ ${#args[@]} -gt 0 ] && xrandr "${args[@]}"
+  xset dpms force on >/dev/null 2>&1 || :
+  "$(dirname "$0")/dpi" apply
+  apply_wallpaper
+  reapply_night
+}
+
 watch() {
   local last="" now
   while sleep 2; do
@@ -84,8 +201,11 @@ watch() {
     fi
   done
 }
+
 case "${1:-apply}" in
-  apply) apply ;;
-  force) FORCE_LAYOUT=1 apply ;;
-  watch) watch ;;
+  apply|force) apply ;;
+  wake)        wake ;;
+  solo)        solo ;;
+  watch)       watch ;;
+  *) echo "usage: monitors [apply|wake|solo|watch]" >&2; exit 1 ;;
 esac
