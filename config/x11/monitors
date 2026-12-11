@@ -68,6 +68,9 @@ apply() {
   fi
   "$(dirname "$0")/dpi" apply
   apply_wallpaper
+  if [ -n "${AUSEKLIS_SESSION_DIR:-}" ] && [ -f "$AUSEKLIS_SESSION_DIR/night.on" ]; then
+    gammastep -m randr -P -O 3500 >/dev/null 2>&1 || :
+  fi
 }
 watch() {
   local last="" now

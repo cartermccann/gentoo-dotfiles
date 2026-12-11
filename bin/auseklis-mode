@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 CAFF="${AUSEKLIS_SESSION_DIR:?}/caffeine.pid"
+NIGHT="${AUSEKLIS_SESSION_DIR:?}/night.on"
 is_x11() { [ "${AUSEKLIS_SESSION:-}" = x ] || { [ -n "${DISPLAY:-}" ] && [ -z "${WAYLAND_DISPLAY:-}" ]; }; }
 caffeine_active() {
     [[ -r "$CAFF" ]] && read -r caffeine_pid caffeine_start < "$CAFF" &&
@@ -30,7 +31,7 @@ active() {
       if is_x11; then pgrep -f '^gpu-screen-recorder' >/dev/null 2>&1
       else hypr-record --status; fi ;;
     night)
-      if is_x11; then pgrep -xu "$USER" gammastep >/dev/null 2>&1
+      if is_x11; then [ -f "$NIGHT" ] || pgrep -xu "$USER" gammastep >/dev/null 2>&1
       else hypr-night-toggle --active; fi ;;
     caffeine)  caffeine_active ;;
     dnd)       [ "$(swaync-client -D 2>/dev/null)" = true ] ;;
@@ -80,11 +81,13 @@ case "$1" in
         if is_x11; then au record; else hypr-record; fi ;;
       night)
         if is_x11; then
-          if pkill -xu "$USER" gammastep 2>/dev/null; then
+          if [ -f "$NIGHT" ] || pkill -xu "$USER" gammastep 2>/dev/null; then
+            rm -f -- "$NIGHT"
             gammastep -m randr -x >/dev/null 2>&1 || :
             notify-send -a au "Night light" off 2>/dev/null || :
           else
-            setsid -f gammastep -m randr -O 3500 >/dev/null 2>&1 </dev/null
+            gammastep -m randr -P -O 3500 >/dev/null 2>&1 || :
+            : > "$NIGHT"
             notify-send -a au "Night light" "on (3500K)" 2>/dev/null || :
           fi
         else
