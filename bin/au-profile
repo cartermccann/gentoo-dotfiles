@@ -1,0 +1,248 @@
+#!/usr/bin/env python3
+"""Compact solid X11 Power Profile & Battery dropdown (powerprofilesctl + RAPL PL4)."""
+
+import os
+import signal
+import subprocess
+import sys
+from pathlib import Path
+
+RUN = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp"))
+PIDFILE = RUN / "au-popup-profile.pid"
+STYLE_FILE = Path.home() / ".config/x11/popup.css"
+PL4_PATH = Path("/sys/class/powercap/intel-rapl:0/constraint_2_power_limit_uw")
+PROF_PATH = Path("/sys/firmware/acpi/platform_profile")
+BAT_DIR = Path("/sys/class/power_supply/BAT1")
+
+PROFILES = [
+    ("performance", "󰓅", "Performance", "100 A · up to 4.8 GHz", 100),
+    ("balanced",    "󰾅", "Balanced",    "45 A · ~3.0 GHz",       45),
+    ("power-saver", "󰌪", "Power Saver", "15 A · ~500 MHz (eco)", 15),
+]
+
+
+def close_other_popups():
+    for f in RUN.glob("au-popup-*.pid"):
+        if f == PIDFILE:
+            continue
+        try:
+            os.kill(int(f.read_text().strip()), signal.SIGTERM)
+        except Exception:
+            pass
+        f.unlink(missing_ok=True)
+    subprocess.run(
+        ["pkill", "-u", str(os.getuid()), "-f", r"^python3 .*/calendar\.py$"],
+        stderr=subprocess.DEVNULL,
+    )
+
+
+if PIDFILE.exists():
+    try:
+        old = int(PIDFILE.read_text().strip())
+        if old != os.getpid():
+            os.kill(old, signal.SIGTERM)
+            PIDFILE.unlink(missing_ok=True)
+            sys.exit(0)
+    except (ValueError, ProcessLookupError, PermissionError):
+        PIDFILE.unlink(missing_ok=True)
+
+close_other_popups()
+PIDFILE.write_text(str(os.getpid()))
+
+import gi  # noqa: E402
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Gdk", "4.0")
+from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
+
+
+def read_text(path: Path, default: str = "") -> str:
+    try:
+        return path.read_text().strip()
+    except Exception:
+        return default
+
+
+def get_active_profile() -> str:
+    try:
+        out = subprocess.check_output(["powerprofilesctl", "get"], text=True, stderr=subprocess.DEVNULL).strip()
+        if out:
+            return out
+    except Exception:
+        pass
+    p = read_text(PROF_PATH)
+    if p in ("low-power", "quiet", "cool"):
+        return "power-saver"
+    if p == "performance":
+        return "performance"
+    return "balanced"
+
+
+def read_telemetry():
+    cap = read_text(BAT_DIR / "capacity", "?")
+    st = read_text(BAT_DIR / "status", "Unknown")
+    pw_uw = read_text(BAT_DIR / "power_now", "0")
+    try:
+        watts = int(pw_uw) / 1_000_000.0
+    except ValueError:
+        watts = 0.0
+
+    # Average CPU frequency across cores
+    freqs = []
+    for p in Path("/sys/devices/system/cpu").glob("cpu[0-9]*/cpufreq/scaling_cur_freq"):
+        v = read_text(p)
+        if v.isdigit():
+            freqs.append(int(v))
+    ghz = (sum(freqs) / len(freqs) / 1_000_000.0) if freqs else 0.0
+
+    # Package temp
+    temp_c = None
+    for tz in Path("/sys/class/thermal").glob("thermal_zone*"):
+        if read_text(tz / "type") == "x86_pkg_temp":
+            tv = read_text(tz / "temp")
+            if tv.lstrip("-").isdigit():
+                temp_c = int(tv) // 1000
+            break
+
+    # PL4 / ICCmax in Amps
+    pl4_s = read_text(PL4_PATH)
+    pl4_a = int(pl4_s) // 1_000_000 if pl4_s.isdigit() else None
+
+    bat_line = f"󰁹 {cap}% · {st}"
+    if watts >= 0.5:
+        bat_line += f" · {watts:.1f}W"
+    cpu_parts = [f"{ghz:.2f} GHz"]
+    if temp_c is not None:
+        cpu_parts.append(f"{temp_c}°C")
+    if pl4_a is not None:
+        cpu_parts.append(f"PL4 {pl4_a}A")
+    return bat_line, " · ".join(cpu_parts)
+
+
+def signal_bar():
+    subprocess.Popen(["pkill", "-RTMIN+10", "au-bar"], stderr=subprocess.DEVNULL)
+
+
+def set_profile(name: str, amps: int):
+    subprocess.run(["powerprofilesctl", "set", name], stderr=subprocess.DEVNULL)
+    # Apply PL4 immediately instead of waiting up to 5s for atlas-iccmax-guard
+    try:
+        subprocess.run(
+            ["doas", "-n", "sh", "-c", f"echo {amps * 1_000_000} > {PL4_PATH}"],
+            stderr=subprocess.DEVNULL,
+            timeout=2,
+        )
+    except Exception:
+        pass
+    signal_bar()
+
+
+class ProfilePopup(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id="org.auseklis.ProfilePopup", flags=Gio.ApplicationFlags.NON_UNIQUE)
+        self._btns = {}
+
+    def do_activate(self):
+        if STYLE_FILE.exists():
+            prov = Gtk.CssProvider()
+            prov.load_from_path(str(STYLE_FILE))
+            Gtk.StyleContext.add_provider_for_display(
+                Gdk.Display.get_default(), prov, Gtk.STYLE_PROVIDER_PRIORITY_USER + 200
+            )
+
+        win = Gtk.ApplicationWindow(application=self, title="au-profile")
+        win.add_css_class("au-popup")
+        win.set_decorated(False)
+        win.set_resizable(False)
+        win.set_default_size(300, -1)
+
+        keys = Gtk.EventControllerKey()
+        keys.connect("key-pressed", self._on_key)
+        win.add_controller(keys)
+
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, css_classes=["root-box"])
+
+        # Header
+        hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        hdr.append(Gtk.Label(label="󱐋  Power & Performance", xalign=0, hexpand=True, css_classes=["header", "amber"]))
+        close_btn = Gtk.Button(label="✕", css_classes=["close-btn"])
+        close_btn.connect("clicked", lambda *_: self.quit())
+        hdr.append(close_btn)
+        root.append(hdr)
+
+        # Live telemetry card
+        stat_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3, css_classes=["card"])
+        self.bat_lbl = Gtk.Label(xalign=0, css_classes=["status-ok"])
+        self.cpu_lbl = Gtk.Label(xalign=0, css_classes=["sub"])
+        stat_card.append(self.bat_lbl)
+        stat_card.append(self.cpu_lbl)
+        root.append(stat_card)
+
+        # Profile selector card
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, css_classes=["card"])
+        for idx, (name, icon, title, desc, amps) in enumerate(PROFILES, start=1):
+            btn = Gtk.Button(css_classes=["row-btn"])
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+            top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+            top.append(Gtk.Label(label=f"{icon}  {title}", xalign=0, hexpand=True))
+            top.append(Gtk.Label(label=str(idx), xalign=1, css_classes=["sub"]))
+            box.append(top)
+            box.append(Gtk.Label(label=f"    {desc}", xalign=0, css_classes=["sub"]))
+            btn.set_child(box)
+            btn.connect("clicked", lambda _b, n=name, a=amps: self._pick(n, a))
+            self._btns[name] = btn
+            card.append(btn)
+        root.append(card)
+
+        self._refresh()
+        GLib.timeout_add(1500, self._tick)
+        win.set_child(root)
+        win.present()
+
+    def _refresh(self):
+        active = get_active_profile()
+        for name, btn in self._btns.items():
+            if name == active:
+                btn.add_css_class("active")
+            else:
+                btn.remove_css_class("active")
+        bat_line, cpu_line = read_telemetry()
+        self.bat_lbl.set_label(bat_line)
+        self.cpu_lbl.set_label(cpu_line)
+
+    def _tick(self):
+        self._refresh()
+        return True
+
+    def _pick(self, name: str, amps: int):
+        set_profile(name, amps)
+        self._refresh()
+        GLib.timeout_add(250, lambda: (self._refresh(), False)[1])
+
+    def _on_key(self, _ctl, keyval, _kc, _st):
+        if keyval == Gdk.KEY_Escape:
+            self.quit()
+            return True
+        if keyval == Gdk.KEY_1:
+            self._pick(PROFILES[0][0], PROFILES[0][4])
+            return True
+        if keyval == Gdk.KEY_2:
+            self._pick(PROFILES[1][0], PROFILES[1][4])
+            return True
+        if keyval == Gdk.KEY_3:
+            self._pick(PROFILES[2][0], PROFILES[2][4])
+            return True
+        return False
+
+
+def main():
+    app = ProfilePopup()
+    signal.signal(signal.SIGTERM, lambda *_: GLib.idle_add(app.quit))
+    try:
+        app.run(None)
+    finally:
+        PIDFILE.unlink(missing_ok=True)
+
+
+if __name__ == "__main__":
+    main()
