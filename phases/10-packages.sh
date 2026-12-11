@@ -28,6 +28,17 @@ deploy_system_file "$REPO_DIR/system/portage/package.mask/atlas" \
 deploy_system_file "$REPO_DIR/system/portage/package.env/atlas" \
                    /etc/portage/package.env/atlas
 
+# Portage user patches (e.g. Ly kmscon LEDs + X11 reap fixes).
+for f in "$REPO_DIR"/system/portage/patches/*/*/*.patch; do
+    [ -f "$f" ] || continue
+    rel="${f#"$REPO_DIR"/system/portage/}"
+    deploy_system_file "$f" "/etc/portage/$rel"
+done
+
+# Desktop VM/responsiveness sysctl tuning.
+deploy_system_file "$REPO_DIR/system/sysctl.d/90-atlas-perf.conf" \
+                   /etc/sysctl.d/90-atlas-perf.conf
+
 # The Hyprland/Auseklis desktop's own portage files (auseklis-*, pond-*,
 # perkons-*, zz-local-graphics). Kept separate from the atlas files so each
 # says what it is for; every one is in system_file_map via install.sh.
@@ -248,16 +259,22 @@ fi
 # /etc/ly/wayland-sessions (waylandsessions= in system/ly/config.ini), so the
 # sessions it should offer are symlinked in there. pond.desktop comes from
 # gui-apps/pond-interface; linked when present.
-step "wayland sessions (ly)"
+step "wayland & x11 sessions (ly)"
 deploy_system_file "$REPO_DIR/system/wayland-sessions/auseklis.desktop" \
                    /usr/share/wayland-sessions/auseklis.desktop 0644
+deploy_system_file "$REPO_DIR/system/xsessions/auseklis-x.desktop" \
+                   /usr/share/xsessions/auseklis-x.desktop 0644
 if [ "$DRY_RUN" != "1" ]; then
-    as_root mkdir -p /etc/ly/wayland-sessions
+    as_root mkdir -p /etc/ly/wayland-sessions /etc/ly/xsessions /etc/ly/custom-sessions
     for sess in auseklis pond; do
         [ -f "/usr/share/wayland-sessions/$sess.desktop" ] || continue
         as_root ln -sfn "/usr/share/wayland-sessions/$sess.desktop" "/etc/ly/wayland-sessions/$sess.desktop"
-        ok "ly session: $sess"
+        ok "ly wayland session: $sess"
     done
+    if [ -f /usr/share/xsessions/auseklis-x.desktop ]; then
+        as_root ln -sfn /usr/share/xsessions/auseklis-x.desktop /etc/ly/xsessions/auseklis-x.desktop
+        ok "ly x11 session: auseklis-x"
+    fi
 fi
 
 # ── ly: config ─────────────────────────────────────────────────
@@ -265,9 +282,10 @@ fi
 # deploys its config when the binary is present.
 step "ly (login manager)"
 if [ "$DRY_RUN" = "1" ]; then
-    info "[dry-run] would install /etc/ly/config.ini"
+    info "[dry-run] would install /etc/ly/config.ini and /etc/ly/x-kmscon"
 elif have ly; then
     deploy_system_file "$REPO_DIR/system/ly/config.ini" /etc/ly/config.ini 0644
+    deploy_system_file "$REPO_DIR/system/ly/x-kmscon"   /etc/ly/x-kmscon   0755
 else
     warn "ly not installed — run:  doas bash bin/setup-ly"
 fi

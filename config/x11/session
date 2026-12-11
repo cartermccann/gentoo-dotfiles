@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Auseklis X session body (runs inside dbus-run-session). Display setup,
+# then the daemon group (one setsid group, killed on logout), then dwm in a
+# loop: Super+Shift+R restarts dwm, Super+Shift+E (au session exit) leaves.
+set -u
+x11="${XDG_CONFIG_HOME:-$HOME/.config}/x11"
+scan="${XDG_STATE_HOME:-$HOME/.local/state}/s6/scan"
+
+dbus-update-activation-environment DISPLAY XAUTHORITY XDG_DATA_DIRS XDG_CURRENT_DESKTOP \
+    XDG_SESSION_DESKTOP XDG_SESSION_TYPE XDG_RUNTIME_DIR PATH GTK_THEME QT_QPA_PLATFORMTHEME \
+    XCURSOR_THEME XCURSOR_SIZE DCONF_PROFILE XDG_CONFIG_DIRS
+
+# Allow local-user X11 connections (needed by Flatpak/sandboxed apps)
+command -v xhost >/dev/null && xhost +si:localuser:"$USER" >/dev/null 2>&1
+
+# ── displays: apply layout (autorandr or Dell|HP|panel default) + DPI + wallpaper ──
+[ -x "$x11/monitors" ] && "$x11/monitors" apply || "$x11/dpi" apply
+
+# ── look: ink resources, black root fallback, wallpaper (shared with Hyprland) ──
+[ -f "$x11/theme.Xresources" ] || atlas-theme x11 >/dev/null 2>&1
+xrdb -merge "$x11/theme.Xresources"
+xsetroot -solid '#000000' -cursor_name left_ptr
+wp="$HOME/.local/share/auseklis-x/wallpaper"
+[ -f "$wp" ] || wp="$HOME/.local/share/auseklis/wallpaper.png"
+[ -f "$wp" ] && xwallpaper --zoom "$wp"
+
+# ── input: touchpad tap + natural scroll, keyboard repeat ──
+"$x11/input"
+xset r rate 250 40
+
+# ── idle: lock at 5 min, screen off at 6 (matches hypridle) ──
+xset s 300 60
+xset dpms 360 360 360
+
+# ── daemons: one private process group so logout reaps them all ──
+setsid bash -c '
+    read -r sid birth < <(awk "{print \$6, \$22}" "/proc/$$/stat")
+    printf "%s %s\n" "$$" "$birth" > "$AUSEKLIS_SESSION_DIR/services.pid"
+    run() { if command -v "$1" >/dev/null; then "$@" & else echo "Missing session command: $1" >&2; fi; }
+    # Start dunst first so it owns org.freedesktop.Notifications before D-Bus
+    # can auto-activate Wayland-only swaync.
+    run dunst
+    sleep 0.15
+    run gentoo-pipewire-launcher
+    run /usr/libexec/polkit-gnome-authentication-agent-1
+    run picom --config "$HOME/.config/picom.conf"
+    run au-clip daemon
+    run xsettingsd -c "$HOME/.config/x11/xsettingsd.conf"
+    run xss-lock -l -- au lock
+    run unclutter --timeout 3 --jitter 5 --ignore-scrolling
+    run au-bar
+    run au-monitors
+    if [ -d "'"$scan"'" ] && command -v s6-svscan >/dev/null; then
+        s6-svscanctl -a "'"$scan"'" 2>/dev/null || s6-svscan "'"$scan"'" &
+    fi
+    wait
+' &
+
+# ── window manager loop ──
+while :; do
+    dwm 2>>"${XDG_CACHE_HOME:-$HOME/.cache}/dwm.log"
+    [ -e "$XDG_RUNTIME_DIR/auseklis-x.exit" ] && break
+    sleep 0.3
+done

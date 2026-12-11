@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Toggleable floating Ghostty TUI popup launcher.
+# Usage: au-popup <name> <cols> <rows> <command...>
+set -u
+name="${1:?popup name}"
+cols="${2:?cols}"
+rows="${3:?rows}"
+shift 3
+
+run_dir="${XDG_RUNTIME_DIR:-/tmp}"
+pidfile="$run_dir/au-popup-${name}.pid"
+
+# Re-clicking the same popup icon closes it (toggle behavior)
+if [ -r "$pidfile" ]; then
+  read -r oldpid < "$pidfile"
+  if [ -n "${oldpid:-}" ] && kill -0 "$oldpid" 2>/dev/null; then
+    kill "$oldpid" 2>/dev/null || :
+    rm -f "$pidfile"
+    exit 0
+  fi
+  rm -f "$pidfile"
+fi
+
+# Close any other open au-popup so popups feel like a crisp single popover
+for f in "$run_dir"/au-popup-*.pid; do
+  [ -r "$f" ] || continue
+  read -r p < "$f"
+  [ -n "${p:-}" ] && kill "$p" 2>/dev/null || :
+  rm -f "$f"
+done
+
+if command -v ghostty >/dev/null 2>&1; then
+  setsid -f /home/cjm/.config/auseklis/bin/ghostty \
+    --class="auseklis.popup" \
+    --title="$name" \
+    --window-decoration=false \
+    --background-opacity=0.96 \
+    --font-size=11 \
+    --window-width="$cols" \
+    --window-height="$rows" \
+    --confirm-close-surface=false \
+    -e "$@" >/dev/null 2>&1 </dev/null
+  # Track launched process PID briefly
+  sleep 0.15
+  pid=$(pgrep -n -f -- "--class=auseklis.popup --title=${name}" 2>/dev/null || true)
+  [ -n "$pid" ] && printf '%s\n' "$pid" > "$pidfile"
+else
+  setsid -f st -c "auseklis.popup" -t "$name" -g "${cols}x${rows}" -e "$@" >/dev/null 2>&1 </dev/null
+fi

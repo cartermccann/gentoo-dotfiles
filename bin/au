@@ -1,0 +1,150 @@
+#!/usr/bin/env bash
+# ═══════════════════════════════════════════════════════════════
+#  au — Auseklis session helper. One verb, the right tool for the
+#  session you are in (X11/dwm or Wayland/Hyprland).
+#
+#    au launch                 app launcher
+#    au menu [prompt]          dmenu-style picker on stdin
+#    au copy / au paste        clipboard
+#    au clipboard              clipboard history picker
+#    au screenshot area|monitor-copy|monitor-save
+#    au colorpick              pick a colour -> clipboard
+#    au record                 toggle screen recording (focused monitor)
+#    au osd volume|mic|brightness up|down|mute
+#    au notifications          notification history
+#    au audio-sink             pick the default output
+#    au lock | au night | au wallpaper | au calendar
+#    au session exit           leave the X session
+# ═══════════════════════════════════════════════════════════════
+set -uo pipefail
+
+x11() { [ "${XDG_SESSION_TYPE:-}" = x11 ] || { [ -n "${DISPLAY:-}" ] && [ -z "${WAYLAND_DISPLAY:-}" ]; }; }
+need_x11() { x11 || { echo "au $1: X11 session only (Hyprland has its own binding)" >&2; exit 1; }; }
+notify() { notify-send -a au "$@" 2>/dev/null || true; }
+RUN="${XDG_RUNTIME_DIR:-/tmp}"
+SHOTS="$HOME/Pictures/Screenshots"; VIDS="$HOME/Videos/Recordings"
+
+# geometry WxH+X+Y of the monitor under the pointer
+cur_monitor() {
+  eval "$(xdotool getmouselocation --shell)"
+  xrandr --listactivemonitors | awk -v x="$X" -v y="$Y" 'NR>1{
+    split($3,a,/[x+]/); w=a[1]; sub(/\/.*/,"",w); split(a[2],hh,"/"); h=hh[1]; ox=a[3]; oy=a[4]
+    if (x>=ox && x<ox+w && y>=oy && y<oy+h) { printf "%sx%s+%s+%s\n", w, h, ox, oy; exit } }'
+}
+
+osd() { # osd <tag> <value 0-100> <label>
+  dunstify -a osd -u low -t 1200 -h "string:x-dunst-stack-tag:osd-$1" \
+    -h "int:value:$2" "$3" 2>/dev/null || true
+}
+
+cmd="${1:-}"; shift || true
+case "$cmd" in
+  launch)
+    if x11; then exec rofi -show drun; else exec fuzzel --config "$HOME/.config/auseklis/fuzzel/hypr.ini"; fi ;;
+
+  menu)
+    p="${1:-menu}"
+    if x11; then exec rofi -dmenu -i -p "$p"; else exec fuzzel --dmenu --config "$HOME/.config/auseklis/fuzzel/hypr.ini" --prompt "$p "; fi ;;
+
+  copy)  if x11; then exec xclip -sel clipboard; else exec wl-copy; fi ;;
+  paste) if x11; then exec xclip -sel clipboard -o; else exec wl-paste; fi ;;
+
+  clipboard)
+    if x11; then
+      if command -v au-clip >/dev/null; then
+        exec au-clip menu
+      else
+        notify "Clipboard" "clipboard helper not installed"; exit 1
+      fi
+    else
+      cliphist list | fuzzel --dmenu --config "$HOME/.config/auseklis/fuzzel/hypr.ini" | cliphist decode | wl-copy
+    fi ;;
+
+  screenshot)
+    need_x11 screenshot; mkdir -p "$SHOTS"; ts=$(date +%Y%m%d-%H%M%S)
+    case "${1:-area}" in
+      area)         maim -s -u | satty -f - --output-filename "$SHOTS/satty-$ts.png" ;;
+      monitor-copy) maim -u -g "$(cur_monitor)" | xclip -sel clipboard -t image/png && notify "Screenshot" "monitor copied" ;;
+      monitor-save) maim -u -g "$(cur_monitor)" "$SHOTS/$ts.png" && notify "Screenshot saved" "$SHOTS/$ts.png" ;;
+    esac ;;
+
+  colorpick)
+    need_x11 colorpick
+    if command -v xcolor >/dev/null; then c=$(xcolor)
+    else c=$(maim -st 0 -u | magick - -resize '1x1!' -format '#%[hex:p{0,0}]' info:- 2>/dev/null | cut -c1-7); fi
+    [ -n "${c:-}" ] && printf '%s' "$c" | xclip -sel clipboard && notify "Colour" "$c copied" ;;
+
+  record)
+    need_x11 record; mkdir -p "$VIDS"
+    if pkill -INT -f '^gpu-screen-recorder' 2>/dev/null; then notify "Recording" "saved to $VIDS"; exit 0; fi
+    g=$(cur_monitor); out="$VIDS/$(date +%Y%m%d-%H%M%S).mp4"
+    setsid -f gpu-screen-recorder -w "${g}" -f 60 -a default_output -o "$out" >/dev/null 2>&1 \
+      || setsid -f gpu-screen-recorder -w screen -f 60 -a default_output -o "$out" >/dev/null 2>&1
+    notify "Recording" "started (Super+Alt+R stops)" ;;
+
+  osd)
+    what="${1:-volume}"; dir="${2:-}"
+    case "$what" in
+      volume)
+        case "$dir" in up) wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+;; down) wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-;; mute) wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle;; esac
+        v=$(wpctl get-volume @DEFAULT_AUDIO_SINK@)
+        n=$(awk '{printf "%d",$2*100+0.5}' <<<"$v")
+        [[ $v == *MUTED* ]] && osd vol 0 "vol  muted" || osd vol "$n" "vol  $n%"
+        pkill -RTMIN+7 dwmblocks 2>/dev/null ;;
+      mic)
+        wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle
+        [[ $(wpctl get-volume @DEFAULT_AUDIO_SOURCE@) == *MUTED* ]] && osd mic 0 "mic  muted" || osd mic 100 "mic  live"
+        pkill -RTMIN+6 dwmblocks 2>/dev/null ;;
+      brightness)
+        case "$dir" in up) brightnessctl -q set 5%+;; down) brightnessctl -q set 5%-;; esac
+        n=$(( $(brightnessctl get) * 100 / $(brightnessctl max) ))
+        osd bri "$n" "bri  $n%" ;;
+    esac ;;
+
+  notifications)
+    need_x11 notifications
+    dunstctl history | jq -r '.data[0][] | "\(.appname.data): \(.summary.data)  \(.body.data | gsub("\n";" "))"' 2>/dev/null \
+      | rofi -dmenu -i -p notif -mesg "Enter: re-show latest · Super+Shift+, clears" >/dev/null && dunstctl history-pop ;;
+
+  audio-sink)
+    # reuse the Hyprland script: in the X session PATH, `fuzzel` is the rofi shim
+    exec hypr-audio-sink ;;
+
+  lock)
+    need_x11 lock
+    exec i3lock -n -e -c 000000 --indicator --clock \
+      --inside-color=000000ff --ring-color=1f1f1fff --line-uses-inside \
+      --keyhl-color=6fa3d6ff --bshl-color=d46a6aff --separator-color=00000000 \
+      --insidever-color=000000ff --ringver-color=6fa3d6ff \
+      --insidewrong-color=000000ff --ringwrong-color=d46a6aff \
+      --verif-color=d6d9dcff --wrong-color=d46a6aff --time-color=d6d9dcff --date-color=6f7378ff \
+      --time-str="%H:%M" --date-str="%a %d %b" --verif-text="..." --wrong-text="nope" --noinput-text="" \
+      --time-font="JetBrainsMono Nerd Font" --date-font="JetBrainsMono Nerd Font" \
+      --radius=72 --ring-width=3 ;;
+
+  night)
+    need_x11 night
+    exec auseklis-mode toggle night ;;
+
+  wallpaper)
+    need_x11 wallpaper
+    dirs=(); for d in "$HOME/wallpapers" "${XDG_DATA_HOME:-$HOME/.local/share}/wallpapers" "$HOME/Pictures/Wallpapers"; do [ -d "$d" ] && dirs+=("$d"); done
+    [ ${#dirs[@]} -gt 0 ] || { notify "Wallpaper" "no wallpaper folders"; exit 1; }
+    pick=$(nsxiv -t -o -N au-wallpaper -r "${dirs[@]}" | head -1)
+    [ -n "$pick" ] || exit 0
+    mkdir -p "$HOME/.local/share/auseklis-x"; cp -f -- "$pick" "$HOME/.local/share/auseklis-x/wallpaper"
+    xwallpaper --zoom "$HOME/.local/share/auseklis-x/wallpaper" ;;
+
+  calendar)
+    # placeholder until the X11 backend for calendar.py lands (phase 4)
+    notify "$(date '+%B %Y')" "<tt>$(cal | sed '1d' | sed "s/\b$(date +%-d)\b/<b>&<\/b>/")</tt>" ;;
+
+  session)
+    case "${1:-}" in
+      exit) touch "$RUN/auseklis-x.exit"; pkill -xu "$USER" dwm ;;
+      *) echo "au session exit" >&2; exit 1 ;;
+    esac ;;
+
+  ""|-h|--help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) echo "au: unknown verb '$cmd' (au --help)" >&2; exit 1 ;;
+esac

@@ -1,0 +1,24 @@
+#!/bin/sh
+# Input settings (Hyprland parity):
+# - Desktop mice: flat accel profile (no dynamic accel), speed 0
+# - Touchpad: tap-to-click, natural scroll, disable-while-typing
+command -v xinput >/dev/null 2>&1 || exit 0
+
+xinput list --id-only | while read -r id; do
+  name=$(xinput list --name-only "$id" 2>/dev/null) || continue
+  props=$(xinput list-props "$id" 2>/dev/null) || continue
+  case "$name" in
+    *[Tt]ouchpad*)
+      xinput set-prop "$id" 'libinput Tapping Enabled' 1 2>/dev/null
+      xinput set-prop "$id" 'libinput Natural Scrolling Enabled' 1 2>/dev/null
+      xinput set-prop "$id" 'libinput Disable While Typing Enabled' 1 2>/dev/null
+      ;;
+    *)
+      if printf '%s\n' "$props" | grep -q 'libinput Accel Profile Enabled ('; then
+        xinput set-prop "$id" 'libinput Accel Profile Enabled' 0, 1, 0 2>/dev/null \
+          || xinput set-prop "$id" 'libinput Accel Profile Enabled' 0, 1 2>/dev/null
+        xinput set-prop "$id" 'libinput Accel Speed' 0 2>/dev/null
+      fi
+      ;;
+  esac
+done

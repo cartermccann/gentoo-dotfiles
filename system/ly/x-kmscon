@@ -1,0 +1,18 @@
+#!/bin/sh
+# Ly x_cmd wrapper for running Xorg from a kmscon-hosted Ly.
+# 1. Ask kmscon to drop DRM master (same escape kmscon-launch-gui sends),
+#    otherwise X can't take the display.
+# 2. -keeptty turns on Xorg's elogind integration, so elogind hands X the
+#    session's DRM and input devices (TakeControl/TakeDevice).
+# 3. -sharevts skips VT_ACTIVATE/VT_SETMODE/KDSETMODE in xf86OpenConsole:
+#    under kmscon, Xorg's controlling tty is pts/0 rather than /dev/tty2,
+#    so Linux denies unprivileged VT_* ioctls with EPERM, and kmscon owns
+#    the VT setup anyway.
+# 4. Restore kmscon to foreground after Xorg exits (both on logout after Ly
+#    stops Xorg, and if Xorg fails to start).
+printf '\033]setBackground\a'
+sleep 0.2 || sleep 1
+/usr/bin/Xorg -keeptty -sharevts "$@"
+rc=$?
+printf '\033]setForeground\a'
+exit "$rc"

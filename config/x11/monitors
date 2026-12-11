@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# Auseklis X displays. `monitors apply` once, `monitors watch` loops on
+# hotplug/lid changes via sysfs (never polling xrandr, which triggers a
+# synchronous DDC/EDID probe over MST docks and freezes X every cycle).
+set -u
+lid() { cat /proc/acpi/button/lid/*/state 2>/dev/null | awk '{print $2; exit}'; }
+drm_state() {
+  for s in /sys/class/drm/card*-*/status; do
+    [ -r "$s" ] && printf '%s=%s ' "${s#/sys/class/drm/}" "$(cat "$s")"
+  done
+  lid
+}
+apply_wallpaper() {
+  local wp="$HOME/.local/share/auseklis-x/wallpaper"
+  [ -f "$wp" ] || wp="$HOME/.local/share/auseklis/wallpaper.png"
+  [ -f "$wp" ] && command -v xwallpaper >/dev/null && xwallpaper --zoom "$wp"
+}
+apply() {
+  if [ "${FORCE_LAYOUT:-0}" != 1 ] && autorandr --detected 2>/dev/null | grep -q . && autorandr --change >/dev/null 2>&1; then
+    :
+  else
+    local q panel o w x=0 name
+    q=$(xrandr --query)
+    mapfile -t ext < <(printf '%s\n' "$q" | awk '/ connected/ && $1 !~ /^eDP/ {print $1}')
+    panel=$(printf '%s\n' "$q" | awk '/ connected/ && $1 ~ /^eDP/ {print $1; exit}')
+
+    # Order externals left->right by preferred width (e.g. Dell 1920 left, HP 2560 middle)
+    mapfile -t sorted_ext < <(
+      for e in "${ext[@]}"; do
+        w=$(printf '%s\n' "$q" | awk -v o="$e" '$1==o{f=1;next} f&&/\+/{split($1,a,"x");print a[1];exit}')
+        printf '%s %s\n' "${w:-0}" "$e"
+      done | sort -n | awk '{print $2}'
+    )
+
+    local args=()
+    for o in "${sorted_ext[@]}"; do
+      [ -n "$o" ] || continue
+      w=$(printf '%s\n' "$q" | awk -v o="$o" '$1==o{f=1;next} f&&/\+/{split($1,a,"x");print a[1];exit}')
+      args+=(--output "$o" --auto --pos "${x}x0" --rotate normal)
+      x=$((x + w))
+    done
+
+    if [ -n "$panel" ]; then
+      if [ ${#sorted_ext[@]} -gt 0 ] && [ "$(lid)" = closed ]; then
+        args+=(--output "$panel" --off)
+      elif [ ${#sorted_ext[@]} -gt 0 ]; then
+        # Match Hyprland docked config: 60Hz alongside 60Hz externals avoids mixed-refresh vsync stutter
+        args+=(--output "$panel" --mode 2400x1600 --rate 60 --pos "${x}x0" --rotate normal)
+      else
+        args+=(--output "$panel" --auto --pos "${x}x0" --rotate normal)
+      fi
+    fi
+
+    # Widest external (HP middle) is primary when docked; laptop panel when mobile
+    if [ ${#sorted_ext[@]} -gt 0 ]; then
+      args+=(--output "${sorted_ext[-1]}" --primary)
+    elif [ -n "$panel" ]; then
+      args+=(--output "$panel" --primary)
+    fi
+
+    for o in $(printf '%s\n' "$q" | awk '/ disconnected/ {print $1}'); do
+      args+=(--output "$o" --off)
+    done
+
+    xrandr "${args[@]}"
+    name=$([ ${#sorted_ext[@]} -gt 0 ] && echo "docked-$(lid)" || echo mobile)
+    autorandr --save "$name" --force >/dev/null 2>&1 || :
+  fi
+  "$(dirname "$0")/dpi" apply
+  apply_wallpaper
+}
+watch() {
+  local last="" now
+  while sleep 2; do
+    now="$(drm_state)"
+    if [ "$now" != "$last" ]; then
+      [ -n "$last" ] && apply
+      last="$now"
+    fi
+  done
+}
+case "${1:-apply}" in
+  apply) apply ;;
+  force) FORCE_LAYOUT=1 apply ;;
+  watch) watch ;;
+esac

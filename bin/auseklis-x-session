@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Auseklis X: the dwm session Ly starts (xsessions/auseklis-x.desktop).
+# Mirrors auseklis-hypr-session: same env, same log/cleanup contract,
+# plus the X-only shims dir first on PATH (fuzzel->rofi, wl-copy->xclip...).
+set -eu
+export AUSEKLIS_SESSION=x
+export PATH="$HOME/.local/lib/auseklis-x/shims:$HOME/.config/auseklis/bin:$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+export XDG_DATA_DIRS="$HOME/.config/auseklis/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+export XDG_CURRENT_DESKTOP=dwm XDG_SESSION_DESKTOP=dwm XDG_SESSION_TYPE=x11
+export DCONF_PROFILE="$HOME/.config/auseklis/dconf/profile"
+export XDG_CONFIG_DIRS="$HOME/.config/auseklis/qt:${XDG_CONFIG_DIRS:-/etc/xdg}"
+export QT_QPA_PLATFORMTHEME=qt6ct QT_QPA_PLATFORM=xcb
+[[ -f /usr/share/themes/adw-gtk3-dark/gtk-3.0/gtk.css ]] && export GTK_THEME=Auseklis:dark
+export XCURSOR_THEME=Bibata-Modern-Ice XCURSOR_SIZE=24
+export _JAVA_AWT_WM_NONREPARENTING=1
+unset WAYLAND_DISPLAY MOZ_ENABLE_WAYLAND ELECTRON_OZONE_PLATFORM_HINT
+: "${XDG_RUNTIME_DIR:?A login session managed by elogind is required}"
+: "${DISPLAY:?Ly should have started X}"
+AUSEKLIS_SESSION_DIR=$(mktemp -d "$XDG_RUNTIME_DIR/auseklis-x.XXXXXXXX")
+export AUSEKLIS_SESSION_DIR
+cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}"; mkdir -p "$cache_dir"
+log="$cache_dir/auseklis-x.log"
+[[ ! -f "$log" ]] || mv -f "$log" "$log.old"
+exec >>"$log" 2>&1
+cleanup() {
+    local leader birth
+    pkill -INT -f '^gpu-screen-recorder' 2>/dev/null || :
+    if read -r leader birth < "$AUSEKLIS_SESSION_DIR/services.pid" 2>/dev/null &&
+        [[ "$leader" =~ ^[0-9]+$ && "$leader" -gt 1 ]] &&
+        [[ $(awk '{print $6, $22}' "/proc/$leader/stat" 2>/dev/null) == "$leader $birth" ]]; then
+        kill -TERM -- "-$leader" 2>/dev/null || :
+        for _ in {1..20}; do kill -0 -- "-$leader" 2>/dev/null || break; sleep 0.1; done
+        kill -KILL -- "-$leader" 2>/dev/null || :
+    fi
+    rm -rf -- "$AUSEKLIS_SESSION_DIR" "$XDG_RUNTIME_DIR/auseklis-x.exit"
+}
+trap cleanup EXIT
+rm -f "$XDG_RUNTIME_DIR/auseklis-x.exit"
+dbus-run-session -- "${XDG_CONFIG_HOME:-$HOME/.config}/x11/session"

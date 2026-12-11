@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 CAFF="${AUSEKLIS_SESSION_DIR:?}/caffeine.pid"
+is_x11() { [ "${AUSEKLIS_SESSION:-}" = x ] || { [ -n "${DISPLAY:-}" ] && [ -z "${WAYLAND_DISPLAY:-}" ]; }; }
 caffeine_active() {
     [[ -r "$CAFF" ]] && read -r caffeine_pid caffeine_start < "$CAFF" &&
         [[ "$caffeine_pid" =~ ^[0-9]+$ ]] &&
@@ -9,6 +10,10 @@ caffeine_active() {
 release_caffeine() {
     if caffeine_active; then kill "$caffeine_pid" 2>/dev/null || :; fi
     rm -f -- "$CAFF"
+    if is_x11 && command -v xset >/dev/null 2>&1; then
+        xset s 300 60 +dpms >/dev/null 2>&1 || :
+        xset dpms 360 360 360 >/dev/null 2>&1 || :
+    fi
 }
 recorder_active() {
     local pid comm
@@ -21,8 +26,12 @@ dictation_state="$HOME/.local/state/parakeet-dictation"
 active() {
   case "$1" in
     dictation) recorder_active "$dictation_state/recorder.pid" || recorder_active "$dictation_state/live-recorder.pid" ;;
-    record)    hypr-record --status ;;
-    night)     hypr-night-toggle --active ;;
+    record)
+      if is_x11; then pgrep -f '^gpu-screen-recorder' >/dev/null 2>&1
+      else hypr-record --status; fi ;;
+    night)
+      if is_x11; then pgrep -xu "$USER" gammastep >/dev/null 2>&1
+      else hypr-night-toggle --active; fi ;;
     caffeine)  caffeine_active ;;
     dnd)       [ "$(swaync-client -D 2>/dev/null)" = true ] ;;
     *) return 1 ;;
@@ -67,20 +76,45 @@ case "$1" in
         else
           ~/.local/bin/toggle-dictation.sh
         fi ;;
-      record)    hypr-record ;;
-      night)     hypr-night-toggle || exit $? ;;
+      record)
+        if is_x11; then au record; else hypr-record; fi ;;
+      night)
+        if is_x11; then
+          if pkill -xu "$USER" gammastep 2>/dev/null; then
+            gammastep -m randr -x >/dev/null 2>&1 || :
+            notify-send -a au "Night light" off 2>/dev/null || :
+          else
+            setsid -f gammastep -m randr -O 3500 >/dev/null 2>&1 </dev/null
+            notify-send -a au "Night light" "on (3500K)" 2>/dev/null || :
+          fi
+        else
+          hypr-night-toggle || exit $?
+        fi ;;
       caffeine)
         exec 9>"$CAFF.lock"; flock 9
         if caffeine_active; then
           release_caffeine
+          notify-send -a au "Caffeine" "off" 2>/dev/null || :
         else
           elogind-inhibit --what=idle --who=auseklis --why="caffeine (bar)" sleep infinity 9>&- &
           caffeine_pid=$!
           printf '%s %s\n' "$caffeine_pid" "$(awk '{print $22}' "/proc/$caffeine_pid/stat")" > "$CAFF"; disown
+          if is_x11 && command -v xset >/dev/null 2>&1; then
+            xset s off -dpms >/dev/null 2>&1 || :
+          fi
+          notify-send -a au "Caffeine" "on (screen stays awake)" 2>/dev/null || :
         fi ;;
       dnd)   swaync-client -d -sw >/dev/null ;;
     esac
-    sleep 0.2
+    sleep 0.15
+    if is_x11; then
+      case "$2" in
+        caffeine)  pkill -RTMIN+3 au-bar 2>/dev/null || : ;;
+        night)     pkill -RTMIN+4 au-bar 2>/dev/null || : ;;
+        dictation|record) pkill -RTMIN+5 au-bar 2>/dev/null || : ;;
+        dnd)       pkill -RTMIN+14 au-bar 2>/dev/null || : ;;
+      esac
+    fi
     true
     ;;
 esac

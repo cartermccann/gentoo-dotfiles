@@ -1,0 +1,376 @@
+#!/usr/bin/env python3
+"""Floating GTK4 Wi-Fi Manager popup (NetworkManager/nmcli)."""
+
+import os
+import signal
+import subprocess
+import sys
+import threading
+from pathlib import Path
+
+RUN = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp"))
+PIDFILE = RUN / "au-popup-wifi.pid"
+if PIDFILE.exists():
+    try:
+        old = int(PIDFILE.read_text().strip())
+        if old != os.getpid():
+            os.kill(old, signal.SIGTERM)
+            PIDFILE.unlink(missing_ok=True)
+            sys.exit(0)
+    except (ValueError, ProcessLookupError, PermissionError):
+        PIDFILE.unlink(missing_ok=True)
+PIDFILE.write_text(str(os.getpid()))
+
+import gi  # noqa: E402
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Gdk", "4.0")
+from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
+
+CSS = """
+window.au-popup {
+  background-color: #0c0e12;
+  color: #e2e6ec;
+  font-family: "JetBrainsMono Nerd Font", monospace;
+  font-size: 13px;
+}
+.root-box { padding: 16px 18px; }
+.header { font-size: 14px; font-weight: 700; color: #96cbd5; }
+.sub { font-size: 11px; color: #6f7378; }
+.status-ok { font-size: 12px; color: #8fb8a8; }
+.status-err { font-size: 12px; color: #e07c7c; }
+.card {
+  background-color: #131822;
+  border: 1px solid #222a38;
+  border-radius: 8px;
+  padding: 8px;
+}
+button.net-row {
+  background: transparent;
+  color: #d6d9dc;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 7px 10px;
+}
+button.net-row:hover { background: #1a2230; }
+button.net-row.active {
+  background: #17273b;
+  color: #96cbd5;
+  border-color: #3b6bff;
+  font-weight: 700;
+}
+button.pill {
+  background: #182030;
+  color: #8ab6e0;
+  border: 1px solid #273247;
+  border-radius: 6px;
+  padding: 5px 10px;
+  font-size: 12px;
+}
+button.pill:hover { background: #212c42; border-color: #6fa3d6; }
+button.danger {
+  background: #2b181c;
+  color: #e07c7c;
+  border: 1px solid #5c2a32;
+  border-radius: 6px;
+  padding: 5px 10px;
+  font-size: 12px;
+}
+entry.pw {
+  background: #0f131b;
+  color: #f0f2f4;
+  border: 1px solid #6fa3d6;
+  border-radius: 6px;
+  padding: 6px 10px;
+}
+"""
+
+
+def run_cmd(*args):
+    try:
+        return subprocess.check_output(args, text=True, stderr=subprocess.STDOUT)
+    except subprocess.CalledProcessError as e:
+        return e.output or ""
+    except Exception:
+        return ""
+
+
+def signal_bar():
+    subprocess.Popen(["pkill", "-RTMIN+11", "au-bar"], stderr=subprocess.DEVNULL)
+
+
+def sig_icon(sig):
+    if sig >= 75:
+        return "󰤨"
+    if sig >= 50:
+        return "󰤥"
+    if sig >= 25:
+        return "󰤢"
+    return "󰤟"
+
+
+def wifi_enabled():
+    return run_cmd("nmcli", "radio", "wifi").strip() == "enabled"
+
+
+def saved_connections():
+    out = run_cmd("nmcli", "-t", "-f", "NAME,TYPE", "connection", "show")
+    saved = set()
+    for line in out.splitlines():
+        if line.endswith(":802-11-wireless"):
+            saved.add(line.rsplit(":", 1)[0])
+    return saved
+
+
+def scan_networks(rescan=False):
+    args = ["nmcli", "-t", "-f", "ACTIVE,SIGNAL,SECURITY,SSID", "dev", "wifi", "list"]
+    if rescan:
+        args += ["--rescan", "yes"]
+    out = run_cmd(*args)
+    seen = {}
+    for line in out.splitlines():
+        parts = line.split(":", 3)
+        if len(parts) < 4:
+            continue
+        act, sig_s, sec, ssid = parts
+        ssid = ssid.strip()
+        if not ssid:
+            continue
+        try:
+            sig = int(sig_s)
+        except ValueError:
+            sig = 0
+        is_act = act == "yes"
+        prev = seen.get(ssid)
+        if prev is None or is_act or (not prev[0] and sig > prev[1]):
+            seen[ssid] = (is_act, sig, sec.strip(), ssid)
+    nets = list(seen.values())
+    nets.sort(key=lambda x: (not x[0], -x[1], x[3].lower()))
+    return nets
+
+
+def current_ip():
+    out = run_cmd("nmcli", "-t", "-f", "TYPE,STATE,DEVICE", "dev")
+    for line in out.splitlines():
+        p = line.split(":")
+        if len(p) >= 3 and p[0] == "wifi" and p[1] == "connected":
+            ip = run_cmd("nmcli", "-g", "IP4.ADDRESS", "dev", "show", p[2]).strip().splitlines()
+            return ip[0].split("/")[0] if ip else ""
+    return ""
+
+
+class WifiPopup(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id="org.auseklis.WifiPopup", flags=Gio.ApplicationFlags.NON_UNIQUE)
+        self._busy = False
+        self._pending_ssid = None
+
+    def do_activate(self):
+        prov = Gtk.CssProvider()
+        prov.load_from_data(CSS.encode())
+        Gtk.StyleContext.add_provider_for_display(
+            Gdk.Display.get_default(), prov, Gtk.STYLE_PROVIDER_PRIORITY_USER + 100
+        )
+
+        win = Gtk.ApplicationWindow(application=self, title="au-wifi")
+        win.add_css_class("au-popup")
+        win.set_decorated(False)
+        win.set_default_size(440, 460)
+        self.win = win
+
+        keys = Gtk.EventControllerKey()
+        keys.connect("key-pressed", lambda _c, kv, _kc, _st: self.quit() if kv == Gdk.KEY_Escape else False)
+        win.add_controller(keys)
+
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, css_classes=["root-box"])
+
+        # Header
+        hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        title_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, hexpand=True)
+        title_box.append(Gtk.Label(label="󰖩  Wi-Fi Networks", xalign=0, css_classes=["header"]))
+        self.sub_lbl = Gtk.Label(label="", xalign=0, css_classes=["sub"])
+        title_box.append(self.sub_lbl)
+        hdr.append(title_box)
+
+        self.rescan_btn = Gtk.Button(label="󰑓 Scan", css_classes=["pill"])
+        self.rescan_btn.connect("clicked", lambda *_: self.load_async(rescan=True))
+        hdr.append(self.rescan_btn)
+
+        self.radio_sw = Gtk.Switch(valign=Gtk.Align.CENTER)
+        self.radio_sw.set_active(wifi_enabled())
+        self.radio_sw.connect("state-set", self._on_radio)
+        hdr.append(self.radio_sw)
+
+        close_btn = Gtk.Button(label="✕", css_classes=["net-row"])
+        close_btn.connect("clicked", lambda *_: self.quit())
+        hdr.append(close_btn)
+        root.append(hdr)
+
+        # Inline password box (hidden unless needed)
+        self.pw_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self.pw_entry = Gtk.PasswordEntry(hexpand=True, show_peek_icon=True, css_classes=["pw"])
+        self.pw_entry.set_property("placeholder-text", "Wi-Fi password...")
+        self.pw_entry.connect("activate", lambda *_: self._submit_pw())
+        pw_ok = Gtk.Button(label="Connect", css_classes=["pill"])
+        pw_ok.connect("clicked", lambda *_: self._submit_pw())
+        self.pw_box.append(self.pw_entry)
+        self.pw_box.append(pw_ok)
+        self.pw_box.set_visible(False)
+        root.append(self.pw_box)
+
+        # Network list
+        scroll = Gtk.ScrolledWindow(vexpand=True, hexpand=True, css_classes=["card"])
+        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self.list_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        scroll.set_child(self.list_box)
+        root.append(scroll)
+
+        # Status + footer
+        foot = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.status_lbl = Gtk.Label(label="", xalign=0, hexpand=True, css_classes=["sub"])
+        foot.append(self.status_lbl)
+        adv_btn = Gtk.Button(label="Advanced", css_classes=["pill"])
+        adv_btn.connect("clicked", self._open_editor)
+        foot.append(adv_btn)
+        root.append(foot)
+
+        win.set_child(root)
+        win.present()
+        self.load_async(rescan=False)
+
+    def _set_status(self, msg, err=False):
+        self.status_lbl.set_label(msg)
+        self.status_lbl.remove_css_class("status-ok")
+        self.status_lbl.remove_css_class("status-err")
+        self.status_lbl.add_css_class("status-err" if err else "status-ok")
+
+    def _on_radio(self, _sw, state):
+        subprocess.run(["nmcli", "radio", "wifi", "on" if state else "off"], stderr=subprocess.DEVNULL)
+        signal_bar()
+        GLib.timeout_add(400, lambda: (self.load_async(rescan=state), False)[1])
+        return False
+
+    def load_async(self, rescan=False):
+        if self._busy:
+            return
+        self._busy = True
+        self.rescan_btn.set_sensitive(False)
+        self._set_status("Scanning..." if rescan else "Loading...")
+
+        def work():
+            en = wifi_enabled()
+            nets = scan_networks(rescan=rescan) if en else []
+            saved = saved_connections() if en else set()
+            ip = current_ip() if en else ""
+            GLib.idle_add(self._render, en, nets, saved, ip)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _render(self, enabled, nets, saved, ip):
+        self._busy = False
+        self.rescan_btn.set_sensitive(True)
+        while (c := self.list_box.get_first_child()) is not None:
+            self.list_box.remove(c)
+
+        if not enabled:
+            self.sub_lbl.set_label("Wi-Fi radio is off")
+            self.list_box.append(Gtk.Label(label="Toggle switch above to enable Wi-Fi", margin_top=24))
+            self._set_status("Radio disabled")
+            return
+
+        active_ssid = next((n[3] for n in nets if n[0]), None)
+        if active_ssid:
+            self.sub_lbl.set_label(f"Connected: {active_ssid}" + (f" · {ip}" if ip else ""))
+        else:
+            self.sub_lbl.set_label("Not connected")
+
+        if not nets:
+            self.list_box.append(Gtk.Label(label="No networks found — click Scan", margin_top=24))
+            self._set_status("0 networks")
+            return
+
+        for is_act, sig, sec, ssid in nets:
+            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            btn = Gtk.Button(hexpand=True, css_classes=["net-row"] + (["active"] if is_act else []))
+            lock = " 󰌾" if sec and sec != "--" else ""
+            dot = "● " if is_act else "  "
+            inner = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            inner.append(Gtk.Label(label=f"{dot}{sig_icon(sig)}  {ssid}{lock}", xalign=0, hexpand=True))
+            inner.append(Gtk.Label(label=f"{sig}%", xalign=1, css_classes=["sub"]))
+            btn.set_child(inner)
+            if is_act:
+                btn.connect("clicked", lambda _b, s=ssid: self._disconnect(s))
+                disc = Gtk.Button(label="Disconnect", css_classes=["danger"])
+                disc.connect("clicked", lambda _b, s=ssid: self._disconnect(s))
+                row.append(btn)
+                row.append(disc)
+            else:
+                btn.connect("clicked", lambda _b, s=ssid, sc=sec, sv=(ssid in saved): self._connect_pick(s, sc, sv))
+                row.append(btn)
+            self.list_box.append(row)
+
+        self._set_status(f"{len(nets)} networks")
+
+    def _disconnect(self, ssid):
+        self._set_status(f"Disconnecting {ssid}...")
+        def work():
+            subprocess.run(["nmcli", "connection", "down", ssid], stderr=subprocess.DEVNULL)
+            signal_bar()
+            GLib.idle_add(self.load_async, False)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _connect_pick(self, ssid, sec, is_saved):
+        if is_saved or not sec or sec == "--":
+            self.pw_box.set_visible(False)
+            self._do_connect(ssid, None, is_saved)
+        else:
+            self._pending_ssid = ssid
+            self.pw_entry.set_text("")
+            self.pw_entry.set_property("placeholder-text", f"Password for {ssid}...")
+            self.pw_box.set_visible(True)
+            self.pw_entry.grab_focus()
+
+    def _submit_pw(self):
+        if not self._pending_ssid:
+            return
+        pw = self.pw_entry.get_text()
+        ssid = self._pending_ssid
+        self.pw_box.set_visible(False)
+        self._do_connect(ssid, pw, False)
+
+    def _do_connect(self, ssid, pw, is_saved):
+        self._set_status(f"Connecting to {ssid}...")
+        def work():
+            if is_saved:
+                p = subprocess.run(["nmcli", "connection", "up", ssid], capture_output=True, text=True)
+            elif pw:
+                p = subprocess.run(["nmcli", "dev", "wifi", "connect", ssid, "password", pw], capture_output=True, text=True)
+            else:
+                p = subprocess.run(["nmcli", "dev", "wifi", "connect", ssid], capture_output=True, text=True)
+            ok = p.returncode == 0
+            err = (p.stderr or p.stdout or "Connection failed").strip().splitlines()[-1] if not ok else f"Connected to {ssid}"
+            signal_bar()
+            GLib.idle_add(self._after_connect, ok, err)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _after_connect(self, ok, msg):
+        self._set_status(msg, err=not ok)
+        if ok:
+            self.load_async(rescan=False)
+
+    def _open_editor(self, *_):
+        subprocess.Popen(["nm-connection-editor"], start_new_session=True, stderr=subprocess.DEVNULL)
+        self.quit()
+
+
+def main():
+    app = WifiPopup()
+    signal.signal(signal.SIGTERM, lambda *_: GLib.idle_add(app.quit))
+    try:
+        app.run(None)
+    finally:
+        PIDFILE.unlink(missing_ok=True)
+
+
+if __name__ == "__main__":
+    main()

@@ -38,10 +38,13 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
-gi.require_version("Gtk4LayerShell", "1.0")
 gi.require_version("Pango", "1.0")
 from gi.repository import Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
-from gi.repository import Gtk4LayerShell as LayerShell  # noqa: E402
+try:
+    gi.require_version("Gtk4LayerShell", "1.0")
+    from gi.repository import Gtk4LayerShell as LayerShell  # noqa: E402
+except (ValueError, ImportError):
+    LayerShell = None
 
 # The wrapper preloads gtk4-layer-shell for this process only; keep it out of
 # everything spawned from here (hyprctl, the browser).
@@ -276,36 +279,40 @@ class Popup(Gtk.Application):
             Gdk.Display.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_USER + 100
         )
 
-        # Click-away catchers: a transparent TOP-layer sheet per monitor, over
-        # the bar too (exclusive zone -1), so clicking the clock again closes.
-        for monitor in Gdk.Display.get_default().get_monitors():
-            sheet = Gtk.Window(application=self, css_classes=["auseklis-calendar-dismiss"])
-            LayerShell.init_for_window(sheet)
-            LayerShell.set_namespace(sheet, "auseklis-calendar-dismiss")
-            LayerShell.set_layer(sheet, LayerShell.Layer.TOP)
-            LayerShell.set_monitor(sheet, monitor)
-            LayerShell.set_exclusive_zone(sheet, -1)
-            for edge in (LayerShell.Edge.TOP, LayerShell.Edge.BOTTOM, LayerShell.Edge.LEFT, LayerShell.Edge.RIGHT):
-                LayerShell.set_anchor(sheet, edge, True)
-            LayerShell.set_keyboard_mode(sheet, LayerShell.KeyboardMode.NONE)
-            sheet.set_child(Gtk.Box(hexpand=True, vexpand=True))
-            click = Gtk.GestureClick(button=0)
-            click.connect("pressed", lambda *_: self.quit())
-            sheet.add_controller(click)
-            sheet.present()
+        use_layer = LayerShell is not None and LayerShell.is_supported()
 
-        win = Gtk.ApplicationWindow(application=self)
+        # Click-away catchers: a transparent TOP-layer sheet per monitor (Wayland layer-shell)
+        if use_layer:
+            for monitor in Gdk.Display.get_default().get_monitors():
+                sheet = Gtk.Window(application=self, css_classes=["auseklis-calendar-dismiss"])
+                LayerShell.init_for_window(sheet)
+                LayerShell.set_namespace(sheet, "auseklis-calendar-dismiss")
+                LayerShell.set_layer(sheet, LayerShell.Layer.TOP)
+                LayerShell.set_monitor(sheet, monitor)
+                LayerShell.set_exclusive_zone(sheet, -1)
+                for edge in (LayerShell.Edge.TOP, LayerShell.Edge.BOTTOM, LayerShell.Edge.LEFT, LayerShell.Edge.RIGHT):
+                    LayerShell.set_anchor(sheet, edge, True)
+                LayerShell.set_keyboard_mode(sheet, LayerShell.KeyboardMode.NONE)
+                sheet.set_child(Gtk.Box(hexpand=True, vexpand=True))
+                click = Gtk.GestureClick(button=0)
+                click.connect("pressed", lambda *_: self.quit())
+                sheet.add_controller(click)
+                sheet.present()
+
+        win = Gtk.ApplicationWindow(application=self, title="auseklis-calendar")
         win.add_css_class("auseklis-calendar")
-        LayerShell.init_for_window(win)
-        LayerShell.set_namespace(win, "auseklis-calendar")
-        LayerShell.set_layer(win, LayerShell.Layer.OVERLAY)
-        if (monitor := cursor_monitor()) is not None:
-            LayerShell.set_monitor(win, monitor)
-        LayerShell.set_anchor(win, LayerShell.Edge.TOP, True)
-        LayerShell.set_margin(win, LayerShell.Edge.TOP, TOP_MARGIN)
-        # Exclusive: the sheets make the popup modal anyway, and it keeps Esc
-        # working wherever the pointer drifts.
-        LayerShell.set_keyboard_mode(win, LayerShell.KeyboardMode.EXCLUSIVE)
+        if use_layer:
+            LayerShell.init_for_window(win)
+            LayerShell.set_namespace(win, "auseklis-calendar")
+            LayerShell.set_layer(win, LayerShell.Layer.OVERLAY)
+            if (monitor := cursor_monitor()) is not None:
+                LayerShell.set_monitor(win, monitor)
+            LayerShell.set_anchor(win, LayerShell.Edge.TOP, True)
+            LayerShell.set_margin(win, LayerShell.Edge.TOP, TOP_MARGIN)
+            LayerShell.set_keyboard_mode(win, LayerShell.KeyboardMode.EXCLUSIVE)
+        else:
+            win.set_decorated(False)
+            win.set_resizable(False)
 
         keys = Gtk.EventControllerKey()
         keys.connect("key-pressed", self.on_key)

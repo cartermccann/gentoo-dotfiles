@@ -1,0 +1,34 @@
+--- a/src/main.zig
++++ b/src/main.zig
+@@ -681,7 +681,8 @@
+         );
+     }
+ 
+-    interop.setNumlock(state.config.numlock) catch |err| {
++    // Kmscon manages keyboard LEDs. Its PTY does not implement VT keyboard ioctls.
++    if (!state.use_kmscon_vt) interop.setNumlock(state.config.numlock) catch |err| {
+         try state.info_line.addMessage(
+             state.lang.err_numlock,
+             state.config.error_bg,
+@@ -1723,6 +1724,10 @@
+ fn updateNumlock(self: *Label, ptr: *anyopaque) !void {
+     var state: *UiState = @ptrCast(@alignCast(ptr));
+ 
++    if (state.use_kmscon_vt) {
++        self.update_fn = null;
++        return;
++    }
+     const lock_state = interop.getLockState() catch |err| {
+         self.update_fn = null;
+         try state.info_line.addMessage(
+@@ -1745,6 +1750,10 @@
+ fn updateCapslock(self: *Label, ptr: *anyopaque) !void {
+     var state: *UiState = @ptrCast(@alignCast(ptr));
+ 
++    if (state.use_kmscon_vt) {
++        self.update_fn = null;
++        return;
++    }
+     const lock_state = interop.getLockState() catch |err| {
+         self.update_fn = null;
+         try state.info_line.addMessage(

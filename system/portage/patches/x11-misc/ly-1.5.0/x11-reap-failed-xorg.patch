@@ -1,0 +1,13 @@
+--- a/src/auth.zig
++++ b/src/auth.zig
+@@ -493,6 +493,10 @@
+     while (ok != 0) {
+         xcb = interop.xcb.xcb_connect(null, null);
+         ok = interop.xcb.xcb_connection_has_error(xcb);
++        var wait_status: c_int = undefined;
++        if (std.posix.system.waitpid(pid, &wait_status, std.posix.W.NOHANG) == pid and ok != 0) {
++            return error.XcbConnectionFailed;
++        }
+         std.posix.kill(pid, @enumFromInt(0)) catch |e| {
+             if (e == error.ProcessNotFound and ok != 0) return error.XcbConnectionFailed;
+         };

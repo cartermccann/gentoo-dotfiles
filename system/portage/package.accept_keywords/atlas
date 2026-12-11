@@ -116,3 +116,7 @@ net-im/beeper ~amd64
 
 # unblocks x11-misc/ly:0 update (ausma, 2026-12-07)
 =dev-lang/zig-0.17.1 ~amd64
+# X11 dwm session
+=x11-misc/touchegg-2.0.18-r1 ~amd64
+=media-gfx/nsxiv-34 ~amd64
+=x11-misc/i3lock-color-2.13.5 ~amd64

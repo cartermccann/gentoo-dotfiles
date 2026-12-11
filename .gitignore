@@ -7,6 +7,9 @@
 config/alacritty/theme.toml
 config/ghostty/theme.conf
 config/swaync/theme.css
+config/x11/theme.Xresources
+config/rofi/theme.rasi
+config/dunst/dunstrc.d/00-theme.conf
 config/nvim/lua/atlas/palette.lua
 config/nvim/lua/atlas/palette.lua.tmp
 

@@ -15,6 +15,8 @@ for dir in "$REPO_DIR"/config/*/; do
     name="$(basename "$dir")"
     seed_copy "${dir%/}" "$HOME/.config/$name"
 done
+[ -f "$REPO_DIR/config/picom.conf" ] && \
+    seed_copy "$REPO_DIR/config/picom.conf" "$HOME/.config/picom.conf"
 
 # ── Hide junk entries from the launcher ────────────────────────
 # NoDisplay stubs that shadow a system .desktop of the same name. XDG scans
@@ -36,6 +38,8 @@ ok "$(ls "$REPO_DIR"/share/applications/*.desktop 2>/dev/null | wc -l) entries h
 step "session helpers (auseklis-*, hypr-*)"
 run mkdir -p "$HOME/.local/bin"
 for f in "$REPO_DIR"/bin/auseklis-* "$REPO_DIR"/bin/hypr-* \
+         "$REPO_DIR"/bin/au "$REPO_DIR"/bin/au-popup \
+         "$REPO_DIR"/bin/au-audio "$REPO_DIR"/bin/au-wifi \
          "$REPO_DIR"/bin/atlas-t3code-update "$REPO_DIR"/bin/atlas-iccmax; do
     [ -f "$f" ] || continue
     seed_copy "$f" "$HOME/.local/bin/$(basename "$f")"

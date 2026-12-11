@@ -1,0 +1,5 @@
+[Desktop Entry]
+Name=Auseklis X (dwm)
+Comment=Retro dwm session
+Exec=/home/cjm/.local/bin/auseklis-x-session
+Type=Application

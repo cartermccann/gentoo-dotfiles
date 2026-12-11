@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=Figma Desktop
+Comment=Figma desktop app (runs local dev plugins)
+Exec=figma-linux %U
+Icon=figma-linux
+Type=Application
+Categories=Graphics;
+MimeType=x-scheme-handler/figma;
+StartupWMClass=figma-linux

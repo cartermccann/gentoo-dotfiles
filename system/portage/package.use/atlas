@@ -193,3 +193,9 @@ x11-drivers/nvidia-drivers wayland
 
 # required by easyeffects -> qtmultimedia -> assimp -> virtual/minizip (2026-12-06)
 >=sys-libs/minizip-ng-4.2.1 compat
+# X11 dwm session
+x11-misc/rofi X
+x11-misc/ly X
+
+# Hardware GLX backend for tear-free low-latency X11 compositing
+x11-misc/picom opengl

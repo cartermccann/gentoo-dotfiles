@@ -1,0 +1,8 @@
+#!/bin/sh
+# X has one global DPI. Laptop panel alone -> 144 (Hyprland's 1.5x);
+# anything external lit -> 96 (the 1x monitors win).
+set -u
+only_panel=$(xrandr --listactivemonitors | awk 'NR>1{n++; if($NF!~/^eDP/) ext=1} END{print (n>0 && !ext) ? 1 : 0}')
+[ "$only_panel" = 1 ] && dpi=144 || dpi=96
+[ "${1:-}" = print ] && { echo $dpi; exit; }
+printf 'Xft.dpi: %s\nXcursor.size: %s\n' "$dpi" $((dpi / 4)) | xrdb -merge

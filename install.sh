@@ -83,12 +83,17 @@ system/portage/sets/atlas-tools /etc/portage/sets/atlas-tools
 system/portage/sets/atlas-apps /etc/portage/sets/atlas-apps
 system/portage/sets/atlas-devtools /etc/portage/sets/atlas-devtools
 system/ly/config.ini /etc/ly/config.ini
+system/ly/x-kmscon /etc/ly/x-kmscon
 system/kernel/cmdline /etc/kernel/cmdline
 system/kernel/postinst.d/95-limine.install /etc/kernel/postinst.d/95-limine.install
 system/dracut.conf.d/atlas.conf /etc/dracut.conf.d/atlas.conf
 system/btrbk/btrbk.conf /etc/btrbk/btrbk.conf
 system/conf.d/consolefont /etc/conf.d/consolefont
 system/wayland-sessions/auseklis.desktop /usr/share/wayland-sessions/auseklis.desktop
+system/xsessions/auseklis-x.desktop /usr/share/xsessions/auseklis-x.desktop
+system/sysctl.d/90-atlas-perf.conf /etc/sysctl.d/90-atlas-perf.conf
+system/portage/patches/x11-misc/ly-1.5.0/kmscon-leds.patch /etc/portage/patches/x11-misc/ly-1.5.0/kmscon-leds.patch
+system/portage/patches/x11-misc/ly-1.5.0/x11-reap-failed-xorg.patch /etc/portage/patches/x11-misc/ly-1.5.0/x11-reap-failed-xorg.patch
 system/portage/repos.conf/auseklis-local.conf /etc/portage/repos.conf/auseklis-local.conf
 system/portage/package.env/atlas /etc/portage/package.env/atlas
 system/udev/99-worklouder.rules /etc/udev/rules.d/99-worklouder.rules
@@ -128,6 +133,7 @@ run_harvest() {
         elif cmp -s "$dst" "$REPO_DIR/$src"; then
             :
         else
+            mkdir -p "$(dirname "$REPO_DIR/$src")"
             cp -a "$dst" "$REPO_DIR/$src" && ok "pulled $dst"
         fi
     done < <(system_file_map)
@@ -139,6 +145,8 @@ run_harvest() {
         [ -d "$HOME/.config/$name" ] || { warn "absent live: ~/.config/$name"; continue; }
         rsync -a --delete "$HOME/.config/$name/" "$dir" && ok "pulled ~/.config/$name"
     done
+    [ -f "$HOME/.config/picom.conf" ] && \
+        cp -a "$HOME/.config/picom.conf" "$REPO_DIR/config/picom.conf" && ok "pulled ~/.config/picom.conf"
 
     step "login shell files"
     cp -a "$HOME/.profile"      "$REPO_DIR/home/profile"
@@ -154,6 +162,10 @@ run_harvest() {
     # is part of the desktop, and a fresh machine needs it to log in.
     for b in "$HOME"/.local/bin/auseklis-* "$HOME"/.local/bin/hypr-*; do
         [ -f "$b" ] && cp -a "$b" "$REPO_DIR/bin/"
+    done
+    # X11 session helpers (text scripts; compiled Rust daemons live in ~/projects/suckless/au-rust).
+    for b in au au-popup au-audio au-wifi; do
+        [ -f "$HOME/.local/bin/$b" ] && cp -a "$HOME/.local/bin/$b" "$REPO_DIR/bin/$b"
     done
     for b in toggle-dictation.sh setup-dictation.sh; do
         [ -f "$HOME/.local/bin/$b" ] && cp -a "$HOME/.local/bin/$b" "$REPO_DIR/dictation/$b"
