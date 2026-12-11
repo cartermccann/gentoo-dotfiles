@@ -10,6 +10,8 @@ from pathlib import Path
 
 RUN = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp"))
 PIDFILE = RUN / "au-popup-wifi.pid"
+STYLE_FILE = Path.home() / ".config/x11/popup.css"
+
 if PIDFILE.exists():
     try:
         old = int(PIDFILE.read_text().strip())
@@ -19,6 +21,14 @@ if PIDFILE.exists():
             sys.exit(0)
     except (ValueError, ProcessLookupError, PermissionError):
         PIDFILE.unlink(missing_ok=True)
+for _f in RUN.glob("au-popup-*.pid"):
+    if _f != PIDFILE:
+        try:
+            os.kill(int(_f.read_text().strip()), signal.SIGTERM)
+        except Exception:
+            pass
+        _f.unlink(missing_ok=True)
+subprocess.run(["pkill", "-u", str(os.getuid()), "-f", r"^python3 .*/calendar\.py$"], stderr=subprocess.DEVNULL)
 PIDFILE.write_text(str(os.getpid()))
 
 import gi  # noqa: E402
@@ -166,28 +176,30 @@ class WifiPopup(Gtk.Application):
         self._pending_ssid = None
 
     def do_activate(self):
-        prov = Gtk.CssProvider()
-        prov.load_from_data(CSS.encode())
-        Gtk.StyleContext.add_provider_for_display(
-            Gdk.Display.get_default(), prov, Gtk.STYLE_PROVIDER_PRIORITY_USER + 100
-        )
+        if STYLE_FILE.exists():
+            prov = Gtk.CssProvider()
+            prov.load_from_path(str(STYLE_FILE))
+            Gtk.StyleContext.add_provider_for_display(
+                Gdk.Display.get_default(), prov, Gtk.STYLE_PROVIDER_PRIORITY_USER + 200
+            )
 
         win = Gtk.ApplicationWindow(application=self, title="au-wifi")
         win.add_css_class("au-popup")
         win.set_decorated(False)
-        win.set_default_size(440, 460)
+        win.set_resizable(False)
+        win.set_default_size(340, 340)
         self.win = win
 
         keys = Gtk.EventControllerKey()
         keys.connect("key-pressed", lambda _c, kv, _kc, _st: self.quit() if kv == Gdk.KEY_Escape else False)
         win.add_controller(keys)
 
-        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, css_classes=["root-box"])
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, css_classes=["root-box"])
 
         # Header
-        hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        title_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, hexpand=True)
-        title_box.append(Gtk.Label(label="󰖩  Wi-Fi Networks", xalign=0, css_classes=["header"]))
+        hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        title_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1, hexpand=True)
+        title_box.append(Gtk.Label(label="󰖩  Wi-Fi", xalign=0, css_classes=["header", "teal"]))
         self.sub_lbl = Gtk.Label(label="", xalign=0, css_classes=["sub"])
         title_box.append(self.sub_lbl)
         hdr.append(title_box)
@@ -201,7 +213,7 @@ class WifiPopup(Gtk.Application):
         self.radio_sw.connect("state-set", self._on_radio)
         hdr.append(self.radio_sw)
 
-        close_btn = Gtk.Button(label="✕", css_classes=["net-row"])
+        close_btn = Gtk.Button(label="✕", css_classes=["close-btn"])
         close_btn.connect("clicked", lambda *_: self.quit())
         hdr.append(close_btn)
         root.append(hdr)
@@ -290,17 +302,18 @@ class WifiPopup(Gtk.Application):
             return
 
         for is_act, sig, sec, ssid in nets:
-            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-            btn = Gtk.Button(hexpand=True, css_classes=["net-row"] + (["active"] if is_act else []))
+            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+            btn = Gtk.Button(hexpand=True, css_classes=["row-btn"] + (["active-teal"] if is_act else []))
             lock = " 󰌾" if sec and sec != "--" else ""
             dot = "● " if is_act else "  "
-            inner = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-            inner.append(Gtk.Label(label=f"{dot}{sig_icon(sig)}  {ssid}{lock}", xalign=0, hexpand=True))
+            short = ssid if len(ssid) <= 20 else ssid[:19] + "…"
+            inner = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+            inner.append(Gtk.Label(label=f"{dot}{sig_icon(sig)}  {short}{lock}", xalign=0, hexpand=True))
             inner.append(Gtk.Label(label=f"{sig}%", xalign=1, css_classes=["sub"]))
             btn.set_child(inner)
             if is_act:
                 btn.connect("clicked", lambda _b, s=ssid: self._disconnect(s))
-                disc = Gtk.Button(label="Disconnect", css_classes=["danger"])
+                disc = Gtk.Button(label="Off", css_classes=["danger"])
                 disc.connect("clicked", lambda _b, s=ssid: self._disconnect(s))
                 row.append(btn)
                 row.append(disc)

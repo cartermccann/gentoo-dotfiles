@@ -280,6 +280,19 @@ class Popup(Gtk.Application):
         )
 
         use_layer = LayerShell is not None and LayerShell.is_supported()
+        self.use_layer = use_layer
+
+        if not use_layer:
+            x11_css = CONFIG / "x11" / "popup.css"
+            if x11_css.exists():
+                xp = Gtk.CssProvider()
+                try:
+                    xp.load_from_path(str(x11_css))
+                    Gtk.StyleContext.add_provider_for_display(
+                        Gdk.Display.get_default(), xp, Gtk.STYLE_PROVIDER_PRIORITY_USER + 200
+                    )
+                except GLib.Error:
+                    pass
 
         # Click-away catchers: a transparent TOP-layer sheet per monitor (Wayland layer-shell)
         if use_layer:
@@ -311,6 +324,7 @@ class Popup(Gtk.Application):
             LayerShell.set_margin(win, LayerShell.Edge.TOP, TOP_MARGIN)
             LayerShell.set_keyboard_mode(win, LayerShell.KeyboardMode.EXCLUSIVE)
         else:
+            win.add_css_class("x11-retro")
             win.set_decorated(False)
             win.set_resizable(False)
 
@@ -468,7 +482,7 @@ class Popup(Gtk.Application):
         sw = Gtk.ScrolledWindow(
             hscrollbar_policy=Gtk.PolicyType.NEVER,
             propagate_natural_height=True,
-            max_content_height=420,
+            max_content_height=420 if self.use_layer else 280,
             vexpand=True,
         )
         self.evs = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, css_classes=["evs"])

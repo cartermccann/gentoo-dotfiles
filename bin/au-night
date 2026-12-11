@@ -1,0 +1,261 @@
+#!/usr/bin/env python3
+"""Compact solid X11 Night Light strength dropdown (gammastep + XRandR)."""
+
+import os
+import signal
+import subprocess
+import sys
+from pathlib import Path
+
+RUN = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp"))
+PIDFILE = RUN / "au-popup-night.pid"
+STYLE_FILE = Path.home() / ".config/x11/popup.css"
+PREF_FILE = Path.home() / ".local/state/auseklis/night-temp"
+DEFAULT_TEMP = 3500
+MIN_TEMP = 1800
+MAX_TEMP = 6500
+
+PRESETS = [
+    ("Candle", 2000),
+    ("Cozy", 2700),
+    ("Night", 3500),
+    ("Warm", 4500),
+]
+
+
+def close_other_popups():
+    for f in RUN.glob("au-popup-*.pid"):
+        if f == PIDFILE:
+            continue
+        try:
+            p = int(f.read_text().strip())
+            os.kill(p, signal.SIGTERM)
+        except Exception:
+            pass
+        f.unlink(missing_ok=True)
+    subprocess.run(
+        ["pkill", "-u", str(os.getuid()), "-f", r"^python3 .*/calendar\.py$"],
+        stderr=subprocess.DEVNULL,
+    )
+
+
+# Toggle closed if already open
+if PIDFILE.exists():
+    try:
+        old = int(PIDFILE.read_text().strip())
+        if old != os.getpid():
+            os.kill(old, signal.SIGTERM)
+            PIDFILE.unlink(missing_ok=True)
+            sys.exit(0)
+    except (ValueError, ProcessLookupError, PermissionError):
+        PIDFILE.unlink(missing_ok=True)
+
+close_other_popups()
+PIDFILE.write_text(str(os.getpid()))
+
+import gi  # noqa: E402
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Gdk", "4.0")
+from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
+
+
+def session_night_file() -> Path:
+    sdir = os.environ.get("AUSEKLIS_SESSION_DIR", "")
+    if sdir:
+        return Path(sdir) / "night.on"
+    # Fallback: locate active auseklis-x session dir
+    for p in sorted(RUN.glob("auseklis-x.*")):
+        if p.is_dir():
+            return p / "night.on"
+    return RUN / "night.on"
+
+
+def read_pref_temp() -> int:
+    try:
+        v = int(PREF_FILE.read_text().strip())
+        if MIN_TEMP <= v <= 6000:
+            return v
+    except Exception:
+        pass
+    return DEFAULT_TEMP
+
+
+def save_pref_temp(temp: int):
+    try:
+        PREF_FILE.parent.mkdir(parents=True, exist_ok=True)
+        PREF_FILE.write_text(f"{temp}\n")
+    except Exception:
+        pass
+
+
+def get_current_state():
+    nf = session_night_file()
+    if nf.exists():
+        try:
+            v = int(nf.read_text().strip())
+            if MIN_TEMP <= v <= MAX_TEMP:
+                return True, v
+        except Exception:
+            pass
+        return True, read_pref_temp()
+    return False, read_pref_temp()
+
+
+def signal_bar():
+    subprocess.Popen(["pkill", "-RTMIN+4", "au-bar"], stderr=subprocess.DEVNULL)
+
+
+def apply_night(enabled: bool, temp: int):
+    nf = session_night_file()
+    subprocess.run(["pkill", "-xu", os.environ.get("USER", ""), "gammastep"], stderr=subprocess.DEVNULL)
+    if not enabled or temp >= MAX_TEMP:
+        nf.unlink(missing_ok=True)
+        subprocess.run(["gammastep", "-m", "randr", "-x"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    else:
+        temp = max(MIN_TEMP, min(6400, int(temp)))
+        save_pref_temp(temp)
+        subprocess.run(
+            ["gammastep", "-m", "randr", "-P", "-O", str(temp)],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        nf.write_text(f"{temp}\n")
+    signal_bar()
+
+
+class NightPopup(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id="org.auseklis.NightPopup", flags=Gio.ApplicationFlags.NON_UNIQUE)
+        self._updating = False
+        self._debounce_id = None
+        self._preset_btns = {}
+
+    def do_activate(self):
+        if STYLE_FILE.exists():
+            prov = Gtk.CssProvider()
+            prov.load_from_path(str(STYLE_FILE))
+            Gtk.StyleContext.add_provider_for_display(
+                Gdk.Display.get_default(), prov, Gtk.STYLE_PROVIDER_PRIORITY_USER + 200
+            )
+
+        win = Gtk.ApplicationWindow(application=self, title="au-night")
+        win.add_css_class("au-popup")
+        win.set_decorated(False)
+        win.set_resizable(False)
+        win.set_default_size(310, -1)
+        self.win = win
+
+        keys = Gtk.EventControllerKey()
+        keys.connect("key-pressed", lambda _c, kv, _kc, _st: self.quit() if kv == Gdk.KEY_Escape else False)
+        win.add_controller(keys)
+
+        on, temp = get_current_state()
+
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, css_classes=["root-box"])
+
+        # Header
+        hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        hdr.append(Gtk.Label(label="󰖔  Night Light", xalign=0, hexpand=True, css_classes=["header", "amber"]))
+        self.sw = Gtk.Switch(valign=Gtk.Align.CENTER, css_classes=["amber"])
+        self.sw.set_active(on)
+        self.sw.connect("state-set", self._on_switch)
+        hdr.append(self.sw)
+        close_btn = Gtk.Button(label="✕", css_classes=["close-btn"])
+        close_btn.connect("clicked", lambda *_: self.quit())
+        hdr.append(close_btn)
+        root.append(hdr)
+
+        # Slider card
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, css_classes=["card"])
+        top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        top.append(Gtk.Label(label="Color Temperature", xalign=0, hexpand=True, css_classes=["sub"]))
+        self.val_lbl = Gtk.Label(xalign=1, css_classes=["val-badge", "amber"])
+        top.append(self.val_lbl)
+        card.append(top)
+
+        self.scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, MIN_TEMP, MAX_TEMP, 100)
+        self.scale.add_css_class("amber")
+        self.scale.set_draw_value(False)
+        self.scale.set_hexpand(True)
+        self.scale.connect("value-changed", self._on_slide)
+        card.append(self.scale)
+
+        ends = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        ends.append(Gtk.Label(label="1800K Warmest", xalign=0, hexpand=True, css_classes=["sub"]))
+        ends.append(Gtk.Label(label="6500K Off", xalign=1, css_classes=["sub"]))
+        card.append(ends)
+        root.append(card)
+
+        # Presets row
+        prow = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4, homogeneous=True)
+        for name, k in PRESETS:
+            b = Gtk.Button(label=f"{name}\n{k}K", css_classes=["pill"])
+            b.connect("clicked", lambda _btn, val=k: self._pick_preset(val))
+            self._preset_btns[k] = b
+            prow.append(b)
+        root.append(prow)
+
+        # Quick Off button
+        off_btn = Gtk.Button(label="Reset to Daylight (Off)", css_classes=["footer-btn"])
+        off_btn.connect("clicked", lambda *_: self._set_state(False, read_pref_temp()))
+        root.append(off_btn)
+
+        self._sync_ui(on, temp)
+        win.set_child(root)
+        win.present()
+
+    def _sync_ui(self, on: bool, temp: int):
+        self._updating = True
+        self.sw.set_active(on)
+        self.scale.set_value(temp if on else MAX_TEMP)
+        self.val_lbl.set_label(f"{temp}K" if on else "Off")
+        for k, btn in self._preset_btns.items():
+            if on and abs(temp - k) <= 100:
+                btn.add_css_class("active-amber")
+            else:
+                btn.remove_css_class("active-amber")
+        self._updating = False
+
+    def _set_state(self, on: bool, temp: int):
+        apply_night(on, temp)
+        self._sync_ui(on, temp)
+
+    def _on_switch(self, _sw, state: bool):
+        if self._updating:
+            return False
+        temp = read_pref_temp()
+        self._set_state(state, temp)
+        return False
+
+    def _pick_preset(self, k: int):
+        self._set_state(True, k)
+
+    def _on_slide(self, sc):
+        if self._updating:
+            return
+        val = int(round(sc.get_value() / 100.0) * 100)
+        on = val < MAX_TEMP
+        self.val_lbl.set_label(f"{val}K" if on else "Off")
+        if self._debounce_id is not None:
+            GLib.source_remove(self._debounce_id)
+
+        def commit():
+            self._debounce_id = None
+            self._set_state(on, val if on else read_pref_temp())
+            return False
+
+        self._debounce_id = GLib.timeout_add(70, commit)
+
+
+def main():
+    app = NightPopup()
+    signal.signal(signal.SIGTERM, lambda *_: GLib.idle_add(app.quit))
+    try:
+        app.run(None)
+    finally:
+        PIDFILE.unlink(missing_ok=True)
+
+
+if __name__ == "__main__":
+    main()

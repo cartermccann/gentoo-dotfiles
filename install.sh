@@ -164,7 +164,7 @@ run_harvest() {
         [ -f "$b" ] && cp -a "$b" "$REPO_DIR/bin/"
     done
     # X11 session helpers (text scripts; compiled Rust daemons live in ~/projects/suckless/au-rust).
-    for b in au au-popup au-audio au-wifi; do
+    for b in au au-popup au-audio au-wifi au-bt au-night; do
         [ -f "$HOME/.local/bin/$b" ] && cp -a "$HOME/.local/bin/$b" "$REPO_DIR/bin/$b"
     done
     for b in toggle-dictation.sh setup-dictation.sh; do

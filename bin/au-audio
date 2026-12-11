@@ -11,6 +11,7 @@ from pathlib import Path
 # Toggle off if already open
 RUN = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp"))
 PIDFILE = RUN / "au-popup-audio.pid"
+STYLE_FILE = Path.home() / ".config/x11/popup.css"
 if PIDFILE.exists():
     try:
         old = int(PIDFILE.read_text().strip())
@@ -20,6 +21,14 @@ if PIDFILE.exists():
             sys.exit(0)
     except (ValueError, ProcessLookupError, PermissionError):
         PIDFILE.unlink(missing_ok=True)
+for _f in RUN.glob("au-popup-*.pid"):
+    if _f != PIDFILE:
+        try:
+            os.kill(int(_f.read_text().strip()), signal.SIGTERM)
+        except Exception:
+            pass
+        _f.unlink(missing_ok=True)
+subprocess.run(["pkill", "-u", str(os.getuid()), "-f", r"^python3 .*/calendar\.py$"], stderr=subprocess.DEVNULL)
 PIDFILE.write_text(str(os.getpid()))
 
 import gi  # noqa: E402
@@ -168,16 +177,17 @@ class AudioPopup(Gtk.Application):
         self._updating = False
 
     def do_activate(self):
-        prov = Gtk.CssProvider()
-        prov.load_from_data(CSS.encode())
-        Gtk.StyleContext.add_provider_for_display(
-            Gdk.Display.get_default(), prov, Gtk.STYLE_PROVIDER_PRIORITY_USER + 100
-        )
+        if STYLE_FILE.exists():
+            prov = Gtk.CssProvider()
+            prov.load_from_path(str(STYLE_FILE))
+            Gtk.StyleContext.add_provider_for_display(
+                Gdk.Display.get_default(), prov, Gtk.STYLE_PROVIDER_PRIORITY_USER + 200
+            )
 
         win = Gtk.ApplicationWindow(application=self, title="au-audio")
         win.add_css_class("au-popup")
         win.set_decorated(False)
-        win.set_default_size(430, -1)
+        win.set_default_size(350, -1)
         win.set_resizable(False)
         self.win = win
 
@@ -188,8 +198,8 @@ class AudioPopup(Gtk.Application):
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, css_classes=["root-box"])
 
         hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
-        title = Gtk.Label(label="󰕾  Audio Control", xalign=0, hexpand=True, css_classes=["header"])
-        close_btn = Gtk.Button(label="✕", css_classes=["dev-btn"])
+        title = Gtk.Label(label="󰕾  Audio", xalign=0, hexpand=True, css_classes=["header", "blue"])
+        close_btn = Gtk.Button(label="✕", css_classes=["close-btn"])
         close_btn.connect("clicked", lambda *_: self.quit())
         hdr.append(title)
         hdr.append(close_btn)
@@ -218,7 +228,7 @@ class AudioPopup(Gtk.Application):
         root.append(self.src_box)
 
         # Footer: open full pavucontrol
-        mixer_btn = Gtk.Button(label="调  Open Full Mixer (pavucontrol)", css_classes=["footer-btn"])
+        mixer_btn = Gtk.Button(label="󰒓  Full Mixer (pavucontrol)", css_classes=["footer-btn"])
         mixer_btn.connect("clicked", self._open_mixer)
         root.append(mixer_btn)
 
@@ -232,7 +242,7 @@ class AudioPopup(Gtk.Application):
         scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 2)
         scale.set_hexpand(True)
         scale.set_draw_value(False)
-        lbl = Gtk.Label(label="0%", xalign=1, css_classes=["vol-pct"])
+        lbl = Gtk.Label(label="0%", xalign=1, css_classes=["val-badge"])
 
         def on_mute(_b):
             subprocess.run(["wpctl", "set-mute", target, "toggle"], stderr=subprocess.DEVNULL)
@@ -267,8 +277,8 @@ class AudioPopup(Gtk.Application):
             return
         for name, desc, is_def in devs:
             prefix = "●  " if is_def else "○  "
-            short = desc if len(desc) <= 44 else desc[:43] + "…"
-            b = Gtk.Button(css_classes=["dev-btn"] + (["active"] if is_def else []))
+            short = desc if len(desc) <= 34 else desc[:33] + "…"
+            b = Gtk.Button(css_classes=["row-btn"] + (["active"] if is_def else []))
             b.set_child(Gtk.Label(label=prefix + short, xalign=0))
 
             def on_pick(_btn, dev_name=name, dev_kind=kind):

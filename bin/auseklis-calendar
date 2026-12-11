@@ -5,5 +5,13 @@ if pkill -u "$UID" -f "^python3 ${script//./\\.}$"; then exit 0; fi
 if [ -n "${WAYLAND_DISPLAY:-}" ]; then
   export LD_PRELOAD="libgtk4-layer-shell.so.0${LD_PRELOAD:+:$LD_PRELOAD}"
   export AUSEKLIS_HYPRCTL=hyprctl
+else
+  # Close any open X11 bar popups for single-popover behavior
+  for f in "${XDG_RUNTIME_DIR:-/tmp}"/au-popup-*.pid; do
+    [ -r "$f" ] || continue
+    read -r p < "$f"
+    [ -n "${p:-}" ] && kill "$p" 2>/dev/null || :
+    rm -f "$f"
+  done
 fi
 exec python3 "$script"

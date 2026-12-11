@@ -1,0 +1,293 @@
+#!/usr/bin/env python3
+"""Compact solid X11 Bluetooth Manager dropdown (bluetoothctl)."""
+
+import os
+import re
+import signal
+import subprocess
+import sys
+import threading
+from pathlib import Path
+
+RUN = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp"))
+PIDFILE = RUN / "au-popup-bt.pid"
+STYLE_FILE = Path.home() / ".config/x11/popup.css"
+
+
+def close_other_popups():
+    for f in RUN.glob("au-popup-*.pid"):
+        if f == PIDFILE:
+            continue
+        try:
+            p = int(f.read_text().strip())
+            os.kill(p, signal.SIGTERM)
+        except Exception:
+            pass
+        f.unlink(missing_ok=True)
+    subprocess.run(
+        ["pkill", "-u", str(os.getuid()), "-f", r"^python3 .*/calendar\.py$"],
+        stderr=subprocess.DEVNULL,
+    )
+
+
+if PIDFILE.exists():
+    try:
+        old = int(PIDFILE.read_text().strip())
+        if old != os.getpid():
+            os.kill(old, signal.SIGTERM)
+            PIDFILE.unlink(missing_ok=True)
+            sys.exit(0)
+    except (ValueError, ProcessLookupError, PermissionError):
+        PIDFILE.unlink(missing_ok=True)
+
+close_other_popups()
+PIDFILE.write_text(str(os.getpid()))
+
+import gi  # noqa: E402
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Gdk", "4.0")
+from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
+
+
+def run_bt(*args, timeout=8):
+    try:
+        return subprocess.check_output(
+            ["bluetoothctl", *args], text=True, stderr=subprocess.STDOUT, timeout=timeout
+        )
+    except subprocess.CalledProcessError as e:
+        return e.output or ""
+    except Exception:
+        return ""
+
+
+def signal_bar():
+    subprocess.Popen(["pkill", "-RTMIN+7", "au-bar"], stderr=subprocess.DEVNULL)
+
+
+def bt_powered() -> bool:
+    return "Powered: yes" in run_bt("show")
+
+
+def dev_icon(icon_name: str) -> str:
+    n = (icon_name or "").lower()
+    if "head" in n or "audio" in n:
+        return "󰋋"
+    if "keyboard" in n:
+        return "󰌌"
+    if "mouse" in n:
+        return "󰍽"
+    if "phone" in n:
+        return "󰏲"
+    if "gaming" in n or "joy" in n:
+        return "󰊗"
+    return "󰂯"
+
+
+def list_devices():
+    """Return list of (connected, paired, mac, name, icon, battery_pct_or_None)."""
+    out = run_bt("devices")
+    devs = []
+    for line in out.splitlines():
+        m = re.match(r"^Device\s+([0-9A-Fa-f:]{17})\s+(.*)$", line.strip())
+        if not m:
+            continue
+        mac, name = m.group(1), m.group(2).strip()
+        info = run_bt("info", mac)
+        connected = "Connected: yes" in info
+        paired = "Paired: yes" in info
+        ic_m = re.search(r"Icon:\s*(\S+)", info)
+        bat_m = re.search(r"Battery Percentage:.*\((\d+)\)", info)
+        icon = dev_icon(ic_m.group(1) if ic_m else "")
+        bat = int(bat_m.group(1)) if bat_m else None
+        # Skip raw MAC-only unnamed beacons unless already paired/connected
+        if not paired and not connected and re.fullmatch(r"[0-9A-Fa-f]{2}(-[0-9A-Fa-f]{2}){5}", name):
+            continue
+        devs.append((connected, paired, mac, name, icon, bat))
+    devs.sort(key=lambda d: (not d[0], not d[1], d[3].lower()))
+    return devs
+
+
+class BtPopup(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id="org.auseklis.BtPopup", flags=Gio.ApplicationFlags.NON_UNIQUE)
+        self._busy = False
+
+    def do_activate(self):
+        if STYLE_FILE.exists():
+            prov = Gtk.CssProvider()
+            prov.load_from_path(str(STYLE_FILE))
+            Gtk.StyleContext.add_provider_for_display(
+                Gdk.Display.get_default(), prov, Gtk.STYLE_PROVIDER_PRIORITY_USER + 200
+            )
+
+        win = Gtk.ApplicationWindow(application=self, title="au-bt")
+        win.add_css_class("au-popup")
+        win.set_decorated(False)
+        win.set_resizable(False)
+        win.set_default_size(330, 330)
+        self.win = win
+
+        keys = Gtk.EventControllerKey()
+        keys.connect("key-pressed", lambda _c, kv, _kc, _st: self.quit() if kv == Gdk.KEY_Escape else False)
+        win.add_controller(keys)
+
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, css_classes=["root-box"])
+
+        # Header
+        hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        title_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1, hexpand=True)
+        title_box.append(Gtk.Label(label="󰂯  Bluetooth", xalign=0, css_classes=["header", "blue"]))
+        self.sub_lbl = Gtk.Label(label="", xalign=0, css_classes=["sub"])
+        title_box.append(self.sub_lbl)
+        hdr.append(title_box)
+
+        self.scan_btn = Gtk.Button(label="󰑓 Scan", css_classes=["pill"])
+        self.scan_btn.connect("clicked", lambda *_: self.load_async(scan=True))
+        hdr.append(self.scan_btn)
+
+        self.pw_sw = Gtk.Switch(valign=Gtk.Align.CENTER)
+        self.pw_sw.set_active(bt_powered())
+        self.pw_sw.connect("state-set", self._on_power)
+        hdr.append(self.pw_sw)
+
+        close_btn = Gtk.Button(label="✕", css_classes=["close-btn"])
+        close_btn.connect("clicked", lambda *_: self.quit())
+        hdr.append(close_btn)
+        root.append(hdr)
+
+        # Device list
+        scroll = Gtk.ScrolledWindow(vexpand=True, hexpand=True, css_classes=["card"])
+        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self.list_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+        scroll.set_child(self.list_box)
+        root.append(scroll)
+
+        # Footer
+        foot = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self.status_lbl = Gtk.Label(label="", xalign=0, hexpand=True, css_classes=["sub"])
+        foot.append(self.status_lbl)
+        tui_btn = Gtk.Button(label="TUI", css_classes=["pill"])
+        tui_btn.connect("clicked", self._open_tui)
+        foot.append(tui_btn)
+        root.append(foot)
+
+        win.set_child(root)
+        win.present()
+        self.load_async(scan=False)
+
+    def _set_status(self, msg, err=False):
+        self.status_lbl.set_label(msg)
+        self.status_lbl.remove_css_class("status-ok")
+        self.status_lbl.remove_css_class("status-err")
+        self.status_lbl.add_css_class("status-err" if err else "status-ok")
+
+    def _on_power(self, _sw, state):
+        run_bt("power", "on" if state else "off")
+        signal_bar()
+        GLib.timeout_add(300, lambda: (self.load_async(scan=False), False)[1])
+        return False
+
+    def load_async(self, scan=False):
+        if self._busy:
+            return
+        self._busy = True
+        self.scan_btn.set_sensitive(False)
+        self._set_status("Scanning (6s)..." if scan else "Loading...")
+
+        def work():
+            powered = bt_powered()
+            if powered and scan:
+                run_bt("--timeout", "6", "scan", "on", timeout=9)
+            devs = list_devices() if powered else []
+            GLib.idle_add(self._render, powered, devs)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _render(self, powered, devs):
+        self._busy = False
+        self.scan_btn.set_sensitive(True)
+        while (c := self.list_box.get_first_child()) is not None:
+            self.list_box.remove(c)
+
+        if not powered:
+            self.sub_lbl.set_label("Adapter off")
+            self.list_box.append(Gtk.Label(label="Toggle switch to enable", margin_top=18, css_classes=["sub"]))
+            self._set_status("Bluetooth off")
+            return
+
+        conn_count = sum(1 for d in devs if d[0])
+        self.sub_lbl.set_label(f"{conn_count} connected" if conn_count else "Ready")
+
+        if not devs:
+            self.list_box.append(Gtk.Label(label="No devices — click Scan", margin_top=18, css_classes=["sub"]))
+            self._set_status("0 devices")
+            return
+
+        for connected, paired, mac, name, icon, bat in devs:
+            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+            btn = Gtk.Button(hexpand=True, css_classes=["row-btn"] + (["active"] if connected else []))
+            short = name if len(name) <= 22 else name[:21] + "…"
+            dot = "● " if connected else ("○ " if paired else "+ ")
+            inner = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+            inner.append(Gtk.Label(label=f"{dot}{icon}  {short}", xalign=0, hexpand=True))
+            right_txt = f"{bat}%" if bat is not None else ("paired" if paired and not connected else "")
+            if right_txt:
+                inner.append(Gtk.Label(label=right_txt, xalign=1, css_classes=["sub"]))
+            btn.set_child(inner)
+            if connected:
+                btn.connect("clicked", lambda _b, m=mac, n=short: self._action("disconnect", m, n))
+            elif paired:
+                btn.connect("clicked", lambda _b, m=mac, n=short: self._action("connect", m, n))
+            else:
+                btn.connect("clicked", lambda _b, m=mac, n=short: self._pair_and_connect(m, n))
+            row.append(btn)
+            self.list_box.append(row)
+
+        self._set_status(f"{len(devs)} devices")
+
+    def _action(self, verb, mac, name):
+        self._set_status(f"{verb.title()}ing {name}...")
+
+        def work():
+            out = run_bt(verb, mac, timeout=12)
+            ok = "successful" in out.lower() or "already" in out.lower()
+            msg = f"{'Connected' if verb == 'connect' else 'Disconnected'}: {name}" if ok else f"Failed: {name}"
+            signal_bar()
+            GLib.idle_add(self._after_action, ok, msg)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _pair_and_connect(self, mac, name):
+        self._set_status(f"Pairing {name}...")
+
+        def work():
+            run_bt("pair", mac, timeout=15)
+            run_bt("trust", mac, timeout=6)
+            out = run_bt("connect", mac, timeout=12)
+            ok = "successful" in out.lower()
+            signal_bar()
+            GLib.idle_add(self._after_action, ok, f"Connected: {name}" if ok else f"Pair/connect failed: {name}")
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _after_action(self, ok, msg):
+        self._set_status(msg, err=not ok)
+        self.load_async(scan=False)
+
+    def _open_tui(self, *_):
+        subprocess.Popen(["au-popup", "bluetui", "64", "20", "bluetui"], start_new_session=True, stderr=subprocess.DEVNULL)
+        self.quit()
+
+
+def main():
+    app = BtPopup()
+    signal.signal(signal.SIGTERM, lambda *_: GLib.idle_add(app.quit))
+    try:
+        app.run(None)
+    finally:
+        PIDFILE.unlink(missing_ok=True)
+
+
+if __name__ == "__main__":
+    main()

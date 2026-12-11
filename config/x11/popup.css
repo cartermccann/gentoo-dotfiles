@@ -1,0 +1,351 @@
+/* Auseklis X11 Retro Ink — shared solid stylesheet for all X11 bar popups
+ * (au-night, au-bt, au-wifi, au-audio, and auseklis-calendar on X11).
+ * Matches dwm / rofi / dunst: 100% solid opaque, sharp 0px corners, 1px rules. */
+
+window.au-popup,
+window.au-popup.background,
+window.auseklis-calendar,
+window.auseklis-calendar.background {
+  background-color: #0c0e12;
+  background-image: none;
+  color: #d6d9dc;
+  font-family: "JetBrainsMono Nerd Font Propo", "JetBrainsMono Nerd Font", monospace;
+  font-size: 12px;
+  border-radius: 0px;
+  box-shadow: none;
+}
+
+.au-popup .root-box {
+  background-color: #0c0e12;
+  padding: 12px 14px;
+}
+
+.au-popup .header {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #8ab6e0;
+  letter-spacing: 0.02em;
+}
+.au-popup .header.amber { color: #e0a96d; }
+.au-popup .header.teal  { color: #96cbd5; }
+.au-popup .header.blue  { color: #6fa3d6; }
+
+.au-popup .sub {
+  font-size: 10.5px;
+  color: #6f7378;
+}
+.au-popup .status-ok  { font-size: 11px; color: #8fb8a8; }
+.au-popup .status-err { font-size: 11px; color: #e07c7c; }
+
+.au-popup .section-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #6f7378;
+  margin-top: 6px;
+  margin-bottom: 2px;
+}
+
+.au-popup .card {
+  background-color: #111620;
+  background-image: none;
+  border: 1px solid #222a38;
+  border-radius: 0px;
+  padding: 8px 10px;
+}
+
+.au-popup .val-badge {
+  min-width: 44px;
+  font-weight: 700;
+  color: #eef1f5;
+}
+.au-popup .val-badge.amber { color: #e0a96d; }
+
+/* Flat retro buttons */
+.au-popup button {
+  background-color: transparent;
+  background-image: none;
+  color: #d6d9dc;
+  border: 1px solid transparent;
+  border-radius: 0px;
+  box-shadow: none;
+  outline: none;
+  min-height: 0;
+  min-width: 0;
+  padding: 4px 8px;
+}
+.au-popup button:hover {
+  background-color: #172230;
+  border-color: #283244;
+}
+
+.au-popup button.row-btn {
+  padding: 5px 8px;
+}
+.au-popup button.row-btn.active {
+  background-color: #17273b;
+  color: #8ab6e0;
+  border-color: #6fa3d6;
+  font-weight: 700;
+}
+.au-popup button.row-btn.active-teal {
+  background-color: #14262c;
+  color: #96cbd5;
+  border-color: #7fbcc8;
+  font-weight: 700;
+}
+
+.au-popup button.pill {
+  background-color: #151b26;
+  color: #8ab6e0;
+  border: 1px solid #263042;
+  padding: 4px 9px;
+  font-size: 11px;
+}
+.au-popup button.pill:hover {
+  background-color: #1c2638;
+  border-color: #6fa3d6;
+}
+.au-popup button.pill.active {
+  background-color: #6fa3d6;
+  color: #0a0c10;
+  border-color: #6fa3d6;
+  font-weight: 700;
+}
+.au-popup button.pill.active-amber {
+  background-color: #e0a96d;
+  color: #0a0c10;
+  border-color: #e0a96d;
+  font-weight: 700;
+}
+
+.au-popup button.mute-btn {
+  background-color: #151b26;
+  color: #6fa3d6;
+  border: 1px solid #263042;
+  min-width: 30px;
+  min-height: 26px;
+  padding: 2px 6px;
+}
+.au-popup button.mute-btn.muted {
+  background-color: #26161a;
+  color: #e07c7c;
+  border-color: #5c2a32;
+}
+
+.au-popup button.danger {
+  background-color: #26161a;
+  color: #e07c7c;
+  border: 1px solid #5c2a32;
+  padding: 4px 8px;
+  font-size: 11px;
+}
+.au-popup button.danger:hover {
+  background-color: #351d23;
+  border-color: #e07c7c;
+}
+
+.au-popup button.close-btn {
+  color: #6f7378;
+  padding: 2px 6px;
+  font-size: 11px;
+}
+.au-popup button.close-btn:hover {
+  color: #eef1f5;
+  background-color: #1c222e;
+  border-color: #2a3344;
+}
+
+.au-popup button.footer-btn {
+  background-color: #131822;
+  color: #8ab6e0;
+  border: 1px solid #222a38;
+  padding: 5px 10px;
+  font-size: 11px;
+}
+.au-popup button.footer-btn:hover {
+  background-color: #192232;
+  border-color: #6fa3d6;
+}
+
+/* Sharp retro switch */
+.au-popup switch {
+  background-color: #1a202c;
+  border: 1px solid #2a3344;
+  border-radius: 0px;
+  min-width: 36px;
+  min-height: 18px;
+}
+.au-popup switch:checked {
+  background-color: #6fa3d6;
+  border-color: #6fa3d6;
+}
+.au-popup switch.amber:checked {
+  background-color: #e0a96d;
+  border-color: #e0a96d;
+}
+.au-popup switch slider {
+  background-color: #d6d9dc;
+  border-radius: 0px;
+  min-width: 14px;
+  min-height: 14px;
+  margin: 1px;
+}
+.au-popup switch:checked slider {
+  background-color: #0a0c10;
+}
+
+/* Sharp retro slider */
+.au-popup scale trough {
+  background-color: #1b2230;
+  border: 1px solid #263042;
+  border-radius: 0px;
+  min-height: 6px;
+}
+.au-popup scale highlight {
+  background-color: #6fa3d6;
+  border-radius: 0px;
+}
+.au-popup scale.amber highlight {
+  background-color: #e0a96d;
+}
+.au-popup scale slider {
+  background-color: #eef1f5;
+  border: 1px solid #6fa3d6;
+  border-radius: 0px;
+  min-width: 10px;
+  min-height: 16px;
+  margin: -6px 0;
+  box-shadow: none;
+}
+.au-popup scale.amber slider {
+  border-color: #e0a96d;
+}
+
+/* Crisp entry */
+.au-popup entry.pw,
+.au-popup entry {
+  background-color: #0b0d11;
+  color: #eef1f5;
+  border: 1px solid #6fa3d6;
+  border-radius: 0px;
+  padding: 4px 8px;
+  min-height: 26px;
+}
+
+.au-popup scrollbar slider {
+  background-color: #283244;
+  border-radius: 0px;
+  min-width: 4px;
+}
+
+/* ---- X11 Calendar compact solid override (applied only when not layer-shell) ---- */
+window.auseklis-calendar.x11-retro {
+  background-color: #0c0e12;
+  font-family: "JetBrainsMono Nerd Font Propo", "JetBrainsMono Nerd Font", monospace;
+  font-size: 12px;
+  color: #d6d9dc;
+}
+window.auseklis-calendar.x11-retro .pop {
+  background-color: #0c0e12;
+  background-image: none;
+  border: 1px solid #222a38;
+  border-radius: 0px;
+  box-shadow: none;
+}
+window.auseklis-calendar.x11-retro .pop .cal {
+  padding: 12px 14px;
+}
+window.auseklis-calendar.x11-retro .pop .cal > * + * {
+  margin-top: 8px;
+}
+window.auseklis-calendar.x11-retro .pop .title {
+  font-size: 13.5px;
+  color: #8ab6e0;
+}
+window.auseklis-calendar.x11-retro .pop .today-btn {
+  border: 1px solid #263042;
+  border-radius: 0px;
+  padding: 0 8px;
+  min-height: 24px;
+  font-size: 10.5px;
+  background-color: #151b26;
+  color: #8ab6e0;
+}
+window.auseklis-calendar.x11-retro .pop .today-btn:hover {
+  border-color: #6fa3d6;
+  background-color: #1c2638;
+}
+window.auseklis-calendar.x11-retro .pop .icon {
+  min-width: 24px;
+  min-height: 24px;
+  border-radius: 0px;
+  font-size: 14px;
+}
+window.auseklis-calendar.x11-retro .pop .dow {
+  font-size: 10px;
+  padding-bottom: 3px;
+}
+window.auseklis-calendar.x11-retro .pop .wk {
+  font-size: 10px;
+  min-width: 24px;
+}
+window.auseklis-calendar.x11-retro .pop .day {
+  min-width: 34px;
+  min-height: 34px;
+  border-radius: 0px;
+  font-size: 12px;
+}
+window.auseklis-calendar.x11-retro .pop .day:hover {
+  background-color: #172230;
+}
+window.auseklis-calendar.x11-retro .pop .day.sel {
+  box-shadow: inset 0 0 0 1px #6fa3d6;
+  background-color: #151f2e;
+}
+window.auseklis-calendar.x11-retro .pop .day.today {
+  background-color: #6fa3d6;
+  color: #0a0c10;
+}
+window.auseklis-calendar.x11-retro .pop .dots {
+  margin-bottom: 3px;
+}
+window.auseklis-calendar.x11-retro .pop .chip {
+  padding: 2px 7px;
+  border-radius: 0px;
+  font-size: 10.5px;
+}
+window.auseklis-calendar.x11-retro .pop .agenda {
+  padding: 12px 14px;
+  border-left: 1px solid #222a38;
+  min-width: 240px;
+  background-color: #0f131b;
+}
+window.auseklis-calendar.x11-retro .pop .agenda > * + * {
+  margin-top: 8px;
+}
+window.auseklis-calendar.x11-retro .pop .ag-head {
+  font-size: 10.5px;
+}
+window.auseklis-calendar.x11-retro .pop .ev {
+  padding: 6px 8px;
+  border-radius: 0px;
+}
+window.auseklis-calendar.x11-retro .pop .ev:hover {
+  background-color: #172230;
+}
+window.auseklis-calendar.x11-retro .pop .ev.now {
+  background-color: #17273b;
+  border-left: 2px solid #6fa3d6;
+}
+window.auseklis-calendar.x11-retro .pop .ev .time {
+  font-size: 11px;
+}
+window.auseklis-calendar.x11-retro .pop .ev .m {
+  font-size: 10.5px;
+}
+window.auseklis-calendar.x11-retro .pop .foot {
+  padding-top: 8px;
+  border-top: 1px solid #222a38;
+  font-size: 10.5px;
+}

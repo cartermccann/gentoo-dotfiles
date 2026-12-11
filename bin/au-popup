@@ -28,13 +28,15 @@ for f in "$run_dir"/au-popup-*.pid; do
   [ -n "${p:-}" ] && kill "$p" 2>/dev/null || :
   rm -f "$f"
 done
+pkill -u "$UID" -f "^python3 .*/calendar\.py$" 2>/dev/null || :
 
 if command -v ghostty >/dev/null 2>&1; then
   setsid -f /home/cjm/.config/auseklis/bin/ghostty \
     --class="auseklis.popup" \
     --title="$name" \
     --window-decoration=false \
-    --background-opacity=0.96 \
+    --background-opacity=1.0 \
+    --background="#0c0e12" \
     --font-size=11 \
     --window-width="$cols" \
     --window-height="$rows" \

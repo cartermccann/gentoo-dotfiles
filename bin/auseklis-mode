@@ -86,9 +86,14 @@ case "$1" in
             gammastep -m randr -x >/dev/null 2>&1 || :
             notify-send -a au "Night light" off 2>/dev/null || :
           else
-            gammastep -m randr -P -O 3500 >/dev/null 2>&1 || :
-            : > "$NIGHT"
-            notify-send -a au "Night light" "on (3500K)" 2>/dev/null || :
+            night_temp=3500
+            if [ -r "$HOME/.local/state/auseklis/night-temp" ]; then
+              read -r _t < "$HOME/.local/state/auseklis/night-temp" || :
+              [[ "${_t:-}" =~ ^[0-9]+$ ]] && [ "$_t" -ge 1800 ] && [ "$_t" -le 6400 ] && night_temp="$_t"
+            fi
+            gammastep -m randr -P -O "$night_temp" >/dev/null 2>&1 || :
+            printf '%s\n' "$night_temp" > "$NIGHT"
+            notify-send -a au "Night light" "on (${night_temp}K)" 2>/dev/null || :
           fi
         else
           hypr-night-toggle || exit $?
